@@ -273,6 +273,18 @@ def take(source: Path, base: Path, installed: list[str] | None = None) -> Public
     return pub
 
 
+def compiled_line(path: Path, line: int) -> bool:
+    """Whether this line is code a build wrote: a script or style sheet with a thousand characters on it. Its numbers
+    look like anybody's, and its words like names. A data file on one line is not code: it may hold people."""
+    if path.suffix.lower() not in (".js", ".mjs", ".cjs", ".css"):
+        return False
+    try:
+        with path.open("rb") as f:
+            return any(n == line and len(raw) > 1000 for n, raw in enumerate(f, 1))
+    except OSError:
+        return False
+
+
 def is_program(path: Path) -> bool:
     """Whether a file is a compiled program or library, by its first bytes."""
     try:

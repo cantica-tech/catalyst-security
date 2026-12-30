@@ -38,6 +38,9 @@ from .definitions import CHECKS, IMAGE_CHECKS, PUBLISH_CHECKS, SCAN_CHECKS, SEVE
 OK, INCOMPLETE, BLOCKED, ASK = 0, 1, 2, 3
 """The exit codes."""
 
+SHOWN = 10
+"""How many files that could not be read are named to a person."""
+
 SOON = timedelta(days=14)
 """How long before an accepted risk ends `watch` says so."""
 
@@ -211,6 +214,8 @@ def _published(
             if f.check == "secrets" and ran_as.target == pub.system:
                 weak = any(fnmatchcase(r, p) for r in f.rules for p in ran_as.tool.vague)
                 f.vague = weak or publication.is_program(pub.system / f.path)
+            if f.check == "personal-data" and not next(iter(f.rules)).startswith("email:"):
+                f.vague = publication.compiled_line(ran_as.target / f.path, f.line)
             f.path = f"{ran_as.within}!/{f.path}" if ran_as.within else pub.shown(f.path)
             rule = next(iter(f.rules))
             if f.check == "terms":
@@ -475,9 +480,15 @@ def _waiting(f: reports.Finding) -> bool:
 
 
 def _print(
-    scan: scanning.Scan, matches: list[records.Match], details: bool, checks: tuple[str, ...], refused: str = ""
+    scan: scanning.Scan,
+    matches: list[records.Match],
+    details: bool,
+    checks: tuple[str, ...],
+    refused: str = "",
+    known: int = 0,
 ) -> None:
-    """The scan for a person. Without `details` (a build log anyone may read), counts only."""
+    """The scan for a person. Without `details` (a build log anyone may read), counts only. `known` is how many more
+    findings there are, which the caller tells about."""
     for check in checks:
         for line in scan.done.get(check, []):
             print(f"{check}: {line}")
@@ -499,9 +510,11 @@ def _print(
         for (what, where), n in lines.items():
             print(f"{what}{f' x{n}' if n > 1 else ''}\n{where}")
         packages = sum(bool(m.finding.package) for m in waiting)
+        people = sum(m.finding.check == "personal-data" for m in waiting)
         for n, what in (
             (packages, "packages with medium or low flaws nobody has fixed yet"),
-            (len(waiting) - packages, "weak signs of a secret in files of the system and installed packages"),
+            (people, "numbers or words that look like personal data in code a build wrote"),
+            (len(waiting) - packages - people, "weak signs of a secret in files of the system and installed packages"),
         ):
             if n:
                 print(f"        and {n} {what} (`--json` lists them)")
@@ -511,6 +524,8 @@ def _print(
     if refused:
         print(f"BLOCKS {clean(refused)}")
     unread = scan.unread if details else [f"{len(scan.unread)} files could not be read"] * bool(scan.unread)
+    if len(unread) > SHOWN:
+        unread = [*unread[:SHOWN], f"{len(unread) - SHOWN} more files (`--json` names them)"]
     for line in (*scan.incomplete, *unread):
         print(f"NOT CHECKED: {line}")
     blocking = sum(m.blocks for m in matches)
@@ -520,7 +535,7 @@ def _print(
     if blocking:
         print(f"{blocking} finding{'s' * (blocking > 1)} block{'s' * (blocking == 1)}.")
     elif not scan.incomplete and not scan.unread and not refused:
-        print("Complete. Nothing blocks." if matches else "Complete. Nothing found by the tools chosen.")
+        print("Complete. Nothing blocks." if matches or known else "Complete. Nothing found by the tools chosen.")
 
 
 # --- models ---------------------------------------------------------------------
@@ -593,7 +608,7 @@ def cmd_gate(args: argparse.Namespace) -> int:
         return code
     print(f"From {start[:12]} to {last[:12]}\n")
     shown = [m for m in matches if m.blocks or m.state in ("new", "back", "changed")]
-    _print(scan, shown, details, SCAN_CHECKS)
+    _print(scan, shown, details, SCAN_CHECKS, known=len(matches) - len(shown))
     if len(shown) < len(matches):
         rest = [m for m in matches if m not in shown]
         print(f"Not of this pull request: {_older(rest)}. `catalyst security scan` shows them.")
@@ -641,7 +656,7 @@ def cmd_watch(args: argparse.Namespace) -> int:
         _print_json(scan, everything, code, more)
     else:
         changed = [m for m in everything if m.blocks or m.state in ("new", "back", "changed")]
-        _print(scan, changed, details, (*SCAN_CHECKS, released.CHECK))
+        _print(scan, changed, details, (*SCAN_CHECKS, released.CHECK), known=len(everything) - len(changed))
         if len(changed) < len(everything):
             print(f"Already known: {_older([m for m in everything if m not in changed])}.")
         for what, rows in (("Overdue", late), ("Accepted, and ending within two weeks", ending)):

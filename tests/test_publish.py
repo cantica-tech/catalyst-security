@@ -121,6 +121,20 @@ def test_a_decision_holds_for_the_next_version_of_one_file(tmp_path: Path) -> No
     assert marks("app-1.0.whl") == marks("app-1.1.whl") and all(m.startswith("p:") for m in marks("a.whl"))
 
 
+def test_code_a_build_wrote_is_not_a_data_file(tmp_path: Path) -> None:
+    """Only a long line of a script; and one plain place keeps the finding whole."""
+    long = b"short\n" + b"x" * 1200 + b"\n"
+    for name in ("a.js", "a.json", "a.csv"):
+        (tmp_path / name).write_bytes(long)
+    assert publication.compiled_line(tmp_path / "a.js", 2) and not publication.compiled_line(tmp_path / "a.js", 1)
+    assert not any(publication.compiled_line(tmp_path / n, 2) for n in ("a.json", "a.csv", "none.js"))
+    two = [
+        reports.Finding("personal-data", {"ssn:SSN": "high"}, "a.js", "t", {"x"}, n, value="v", vague=n == 2)
+        for n in (2, 1)
+    ]
+    assert [f.vague for f in reports.published(two, "", "SCAN-1")] == [False]
+
+
 # --- listed terms -------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("term", "found", "not_found"),
@@ -209,12 +223,15 @@ def test_a_package_is_checked_for_who_receives_it(ready: Deployment) -> None:
         readme_txt=b"Acme and Zed Ltd use it. Write to jane.placeholder@acme-widgets.com or help@example.com\n",
         code_txt=f"key = '{fake_secret()}'\n".encode(),
         notes_txt=b"the bluebird plan\n",
+        built_js=b"/* " + b"x" * 1200 + b" */ var ssn = '536-90-3412', by = 'jo.placeholder@acme-widgets.com';\n",
     )
     (dist / "app-1.0.zip").write_bytes(inside)
     result = check(ready, "dist/app-1.0.zip", "--to", "example.org", code=2)
     assert result["complete"], result["not_checked"]
     kinds = sorted((f["check"], f["place"].split("!/")[1], f["blocks"]) for f in result["findings"])
     assert kinds == [
+        ("personal-data", "built.js:1", False),
+        ("personal-data", "built.js:1", True),
         ("personal-data", "readme.txt:1", True),
         ("secrets", "code.txt:1", True),
         ("terms", "notes.txt:1", True),

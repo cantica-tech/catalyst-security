@@ -37,7 +37,7 @@ class Finding:
     package: str = ""
     versions: set[str] = field(default_factory=set)  # of the package
     releases: set[str] = field(default_factory=set)  # the released versions that have it
-    vague: bool = False  # a weak sign of a secret in a file others wrote: counted, and stops nothing
+    vague: bool = False  # a weak sign, in a file others or a build wrote: counted, and stops nothing
     fixed: set[str] | None = None  # the advisories a newer version fixes; None: the tool does not say
     also: dict[str, set[str]] = field(default_factory=dict)  # an advisory -> its other names
     commit: str = ""  # a secret found in the history: the commit that has it
@@ -334,6 +334,7 @@ def published(findings: list[Finding], single: str, label: str) -> list[Finding]
         key = (f.check, f.path, rule, apart)
         if key in out:
             out[key].tools |= f.tools
+            out[key].vague &= f.vague  # one plain place is enough
             out[key].releases |= f.releases
             if f.package:  # the same package in another architecture
                 same = out[key]

@@ -80,7 +80,9 @@ Word, Excel, PowerPoint and PDF documents, and looks for:
 - **secrets**, which stop a publication for everyone;
 - **listed terms**: customer names, unreleased products. The list stays in the criterion, and a message gives a term's
   number, never the term;
-- **personal data**, except the public contacts you list;
+- **personal data**, except the public contacts you list. In code a build wrote (a script with a thousand characters on
+  a line), numbers and words often look like it: there, only an email address stops the publication, and the rest is
+  counted;
 - **hidden metadata**: the author's name or a photograph's location. Program names are listed and stop nothing.
 
 What stops it depends on who receives it (`public`, `customers` or `internal`), as `publish` says in `security.yaml`. A

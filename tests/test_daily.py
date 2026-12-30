@@ -170,6 +170,7 @@ def test_a_pull_request_answers_for_what_it_brings(ready: Deployment) -> None:
         result = ran(ready, "gate", f"{start}..{sound}", code=0)
         assert result["complete"] and (result["from"], result["to"]) == (start, sound)
         assert {f["state"] for f in result["findings"]} == {"there before"}
+        assert "Nothing blocks" in ready.run("security", "gate", f"{start}..{sound}").stdout
         commit(where, {"b.py": f'token = "{fake_secret(4)}"\n'})
         last = commit(where, {"b.py": None, ".github/workflows/new.yml": FLOW.format("new")})
         result = ran(ready, "gate", f"{start}..{last}", code=2)
