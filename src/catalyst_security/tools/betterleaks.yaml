@@ -32,6 +32,7 @@ run:
   secrets: ["{tool}", auto, "{target}", --redact=100, --no-allow-signatures, "--hmac-key={key}", --silent, -o, "{report}"]
   terms: ["{tool}", auto, "{target}", --config, "{terms}", --redact=100, --no-allow-signatures, --silent, -o, "{report}"]
 history: ["{tool}", git, "{repo}", --redact=100, --no-allow-signatures, "--hmac-key={key}", --silent, -o, "{report}"]
+commits: ["{tool}", git, "{repo}", --commit-list-file, "{commits}", --redact=100, --no-allow-signatures, "--hmac-key={key}", --silent, -o, "{report}"]
 exit: {0: done, 1: done}
 report: {format: betterleaks, from: file, name: report.json}
 # These match a value beside a word such as `password`; the other rules know a secret's own shape.

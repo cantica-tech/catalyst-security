@@ -86,5 +86,5 @@ def test_the_documents_name_every_command() -> None:
     module = yaml.safe_load((ROOT / "module.yaml").read_text(encoding="utf-8"))
     conduct = (ROOT / "code-of-conduct.module.md").read_text(encoding="utf-8")
     for command in module["commands"]:
-        assert re.search(rf"^- `/{command['name']} ", conduct, re.M)
-        assert f"When the user enters `/{command['name']} " in conduct
+        assert re.search(rf"^- `/{command['name']}[ `]", conduct, re.M)
+        assert re.search(rf"^When the user enters `/{command['name']}[ `]", conduct, re.M)

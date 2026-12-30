@@ -145,6 +145,8 @@ commands:
   - name: security-publish-check
     description: Have the chosen tools check the exact files about to be published
     argument_hint: "<path> [public|customers|internal]"
+  - name: security-watch
+    description: Check the project and what was already released with today's lists, and say what changed
   - name: security-triage
     description: Record a person's decision on a finding
     argument_hint: "<FIND-id>"
@@ -162,7 +164,7 @@ required_paths:
 roles:
   - id: security-officer
     name: Security Officer
-    actions: ["accept a risk, with a reason and an end date", "change the tools and the red and black lists", "/security-setup", "/security-scan", "/security-publish-check", "/security-triage"]
+    actions: ["accept a risk, with a reason and an end date", "change the tools and the red and black lists", "/security-setup", "/security-scan", "/security-publish-check", "/security-watch", "/security-triage"]
     reconciliation: propose
 
 contributions:

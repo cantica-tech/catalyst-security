@@ -34,3 +34,5 @@ The laws the `security` module adds to catalyst's ten (the kernel's
 | INV-SEC-9 a listed term, a person's data or a secret found in a publication is never shown | SEC-L3 | `catalyst security publish-check`: its kind and place only |
 | INV-SEC-10 beside any module, naming none | L9 | `catalyst module audit`, in this module's CI |
 | INV-SEC-11 an architecture or a layer that is missing or cannot be opened, or a system without fixes, is never a sound image | SEC-L1 | `catalyst security publish-check`: named as not checked (exit `1`), or blocking |
+| INV-SEC-12 a pull request is let through for an old problem only when the commit it starts from has it too | SEC-L1 | `catalyst security gate`: what it cannot compare still blocks |
+| INV-SEC-13 a released image is checked until a person ends its support | SEC-L2 | `catalyst security watch`; `catalyst security released --end` (exit `3`, reason kept) |

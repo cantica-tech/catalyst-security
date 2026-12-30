@@ -13,7 +13,7 @@
 | Security finding | `findings/` | `FIND-` | its scan target (`Target`) |
 
 What each needs and when it closes: `Rules-of-Rules.md`, the module's part
-(SEC-L1 to SEC-L3, `rr-SEC-001` to `rr-SEC-009`). The settings are
+(SEC-L1 to SEC-L3, `rr-SEC-001` to `rr-SEC-010`). The settings are
 `security/security.yaml` and `security/lists.yaml` in the criterion.
 
 ## 4. Slash-command entry points
@@ -24,6 +24,8 @@ What each needs and when it closes: `Rules-of-Rules.md`, the module's part
   project, and record what they find.
 - `/security-publish-check <path> [public|customers|internal]` — have the
   chosen tools check the exact files about to be published.
+- `/security-watch` — check the project and what was already released, with
+  today's lists, and say what changed.
 - `/security-triage <FIND-id>` — record a person's decision on a finding.
 
 Each uses `catalyst security …`, the module's program. The first time on a
@@ -70,6 +72,11 @@ When the user enters `/security-scan [<path>] [--changed]`:
    several). It also closes what a complete scan no longer reports.
 5. Propose fixes, each as work of the module that governs the project.
 
+Before a pull request is opened, run `catalyst security gate <base>..<head>`:
+it judges only what the pull request brings, and records nothing. Report what
+blocks and what was not checked. In a pull request's text, give counts at
+most (SEC-L3).
+
 When the user enters `/security-publish-check <path> [public|customers|internal]`:
 
 1. Find what is really published: the built package, site, document or
@@ -89,10 +96,26 @@ When the user enters `/security-publish-check <path> [public|customers|internal]
    check with `--record`. Every change to the lists is the user's decision,
    and is recorded in the journal as in `/security-setup`.
    For a package with a fix, propose the newer version or a newer base image.
-5. Once it exits `0`, publish those same bytes (an image, by the digest shown), with the user's explicit yes
-   (L3). A new build is checked again. For a first publication to the public,
-   say that a person should look at it too: the tools know patterns and listed
-   terms, not every secret.
+5. Once it exits `0`, publish those same bytes (an image, by the digest
+   shown), with the user's explicit yes (L3). A new build is checked again.
+   For a first publication to the public, say that a person should look at it
+   too: the tools know patterns and listed terms, not every secret.
+6. For an image, run the check of what is published with `--release <version>
+   --target <SCAN-id>`: it keeps what the image holds, so that
+   `/security-watch` checks it from then on.
+
+When the user enters `/security-watch`:
+
+1. Run `catalyst security watch`. It downloads the public lists that are
+   missing or too old, and sends nothing about the project.
+2. Report what is new or came back, what is overdue, the decisions that end
+   soon, then what was not checked. For a released image, name its version:
+   the fix is a new release, not a change to that one.
+3. Ask whether to record it. Once they agree, run it again with `--record
+   --as <signer>`.
+4. When a version is no longer supported, `catalyst security released --end
+   <version> --reason "<why>"` stops checking it. It exits `3`: run it again
+   with `--yes --as <signer>` only once the user has decided.
 
 When the user enters `/security-triage <FIND-id>`:
 

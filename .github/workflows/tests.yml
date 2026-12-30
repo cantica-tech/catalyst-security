@@ -34,7 +34,7 @@ jobs:
         shell: bash
         run: |
           python3 -m pip install --quiet "uv==${UV_VERSION}"
-          uvx --python 3.13 --with pyyaml==6.0.5 pytest@9.2.0 -q tests/test_module.py tests/test_scan.py tests/test_publish.py tests/test_images.py
+          uvx --python 3.13 --with pyyaml==6.0.5 pytest@9.2.0 -q tests/test_module.py tests/test_scan.py tests/test_publish.py tests/test_images.py tests/test_daily.py
 
   tools:
     runs-on: ubuntu-latest
@@ -77,3 +77,9 @@ jobs:
           CATALYST_SECURITY_HOME="$RUNNER_TEMP/home" CATALYST_SECURITY_REQUIRE=1 \
             CATALYST_PYZ="$RUNNER_TEMP/catalyst.pyz" CATALYST_KERNEL="$RUNNER_TEMP/kernel" \
             uvx --python 3.13 --with pyyaml==6.0.5 pytest@9.2.0 -q tests/test_install.py tests/test_publish.py tests/test_images.py
+      - name: The pull-request gate and the daily check, on an installation of their own
+        if: steps.kernel.outputs.ready == 'yes'
+        run: |
+          CATALYST_SECURITY_HOME="$RUNNER_TEMP/home" CATALYST_SECURITY_REQUIRE=1 \
+            CATALYST_PYZ="$RUNNER_TEMP/catalyst.pyz" CATALYST_KERNEL="$RUNNER_TEMP/kernel" \
+            uvx --python 3.13 --with pyyaml==6.0.5 pytest@9.2.0 -q tests/test_daily.py

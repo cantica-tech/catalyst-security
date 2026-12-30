@@ -36,6 +36,7 @@ class Finding:
     line: int = 0
     package: str = ""
     versions: set[str] = field(default_factory=set)  # of the package
+    releases: set[str] = field(default_factory=set)  # the released versions that have it
     vague: bool = False  # a weak sign of a secret in a file others wrote: counted, and stops nothing
     fixed: set[str] | None = None  # the advisories a newer version fixes; None: the tool does not say
     also: dict[str, set[str]] = field(default_factory=dict)  # an advisory -> its other names
@@ -68,6 +69,10 @@ class Finding:
     @property
     def place(self) -> str:
         """Where it is, for a person."""
+        if self.releases:
+            path = self.path.removeprefix("!/")
+            what = f"{path} ({self.package})" if self.package else path
+            return f"{what} in release {', '.join(sorted(self.releases))}"
         if self.package:
             return f"{self.path} ({self.package})"
         where = f"{self.path}:{self.line}" if self.line else self.path
@@ -120,7 +125,7 @@ def ferret(report: dict[str, Any], _check: str) -> dict[str, Any]:
 def trivy(report: dict[str, Any], check: str) -> dict[str, Any]:
     """A Trivy report on an image as SARIF. Its own SARIF does not say which source a system package comes from, nor
     that the system itself no longer gets fixes, nor that an image does not say how it was built."""
-    if report["SchemaVersion"] != 2 or report["ArtifactType"] != "container_image":
+    if report["SchemaVersion"] != 2 or report["ArtifactType"] not in ("container_image", "cyclonedx"):
         raise SecurityError("it is not a report on an image that this version reads")
     results: list[dict[str, Any]] = []
 
@@ -323,6 +328,7 @@ def published(findings: list[Finding], single: str, label: str) -> list[Finding]
         key = (f.check, f.path, rule, apart)
         if key in out:
             out[key].tools |= f.tools
+            out[key].releases |= f.releases
             if f.package:  # the same package in another architecture
                 same = out[key]
                 for r, severity in f.rules.items():

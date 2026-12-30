@@ -15,6 +15,9 @@ open-source, tools check what a project produces. It contains no scanner of its 
 | `catalyst security scan [path] [--changed]` | Checks the project, one path, or what changed since the last commit |
 | `catalyst security scan --record` | Also keeps the findings, and closes those that are gone |
 | `catalyst security publish-check <path>` | Checks the exact files about to be published, for who receives them |
+| `catalyst security gate [<base>..<head>]` | Checks a pull request, and stops it for what it brings |
+| `catalyst security watch [--record]` | The daily check: the project and the images already released, with today's lists |
+| `catalyst security released [--end <version>]` | Lists the released images `watch` checks, or ends one's support |
 | `catalyst security findings` | Lists the recorded findings, most severe first |
 | `catalyst security triage <id> …` | Records a person's decision on one or several: accept until a date, or not a real problem |
 | `catalyst security tools` | Shows the tools of each check, and whether each works here |
@@ -34,8 +37,8 @@ Exit codes: `0` complete, nothing blocks; `1` something was not checked; `2` fin
 
 Ferret Scan can also check secrets, instead of Betterleaks or beside it.
 
-**Not there yet:** AI models, a pull-request gate, and a daily scan of the project and of the images already released. The red and black lists of models,
-packages and licences are not applied either; a scan says it is incomplete while one of them has an entry.
+**Not there yet:** AI models. The red and black lists of models, packages and licences are not applied either; a scan
+says it is incomplete while one of them has an entry.
 
 ## Before you publish
 
@@ -79,6 +82,41 @@ It prints the digest a registry will name the image by: push that one, not a new
 an image that holds Java archives.
 Limits: a program copied in without a package manager is not matched to its vulnerabilities, a base image named without
 its digest is not reported, and a layer compressed with zstd is said to be unread.
+
+## A pull request
+
+```sh
+catalyst security gate origin/main..HEAD
+```
+
+It checks the files the pull request's last commit holds, not those in your folder, and every commit it adds. What
+blocks is what the pull request brings. A problem that was already there is listed as `there before` and stops nothing,
+with one exception: a secret nobody has decided on stops everyone, as `block.secrets: always` asks. A secret that one
+commit adds and a later one removes still stops it, because it would reach the history. Changing a line that already
+had a problem makes that problem the pull request's. The gate records nothing.
+
+## Every day
+
+New flaws are found in code that did not change. `catalyst security watch` downloads today's lists, checks the project
+and its whole history, then every image already released. It says what changed since the last record, which findings are
+overdue, and which decisions end within 14 days. With `--record`, it also keeps what it finds.
+
+For an image to be watched, keep the list of what it holds when you publish it:
+
+```sh
+catalyst security publish-check docker:my-app:1.2 --target <SCAN-id> --release 1.2
+```
+
+The list goes into the criterion, so the image itself is not needed again. Files the package lists do not name, and
+secrets, were checked at publication and are not checked again. `catalyst security released --end 1.2 --reason "<why>"`
+stops watching a version you no longer support; its list is kept.
+
+## On GitHub
+
+[`docs/github-actions.yml`](docs/github-actions.yml) does both: copy it into the project's workflows. It reads the
+criterion with a read-only deploy key, and its log shows counts only. To make it stop a merge, require its job
+`catalyst-security` in the branch's rules. The daily job records nothing, because its key cannot write: when it fails,
+someone runs `catalyst security watch --record` on their machine.
 
 ## One interface for every tool
 

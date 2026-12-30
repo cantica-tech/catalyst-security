@@ -33,6 +33,8 @@ run:
   image-packages: ["{tool}", image, --config, "{empty}", --ignorefile, "{empty}", --cache-dir, "{data}", --cache-backend, memory, --skip-db-update, --skip-java-db-update, --skip-vex-repo-update, --offline-scan, --disable-telemetry, --skip-version-check, --quiet, --scanners, vuln, --format, json, --output, "{report}", --input, "{target}"]
   image-build: ["{tool}", image, --config, "{empty}", --ignorefile, "{empty}", --cache-dir, "{scratch}", --cache-backend, memory, --skip-check-update, --offline-scan, --disable-telemetry, --skip-version-check, --quiet, --scanners, "", --image-config-scanners, misconfig, --format, json, --output, "{report}", --input, "{target}"]
 contents: ["{tool}", image, --config, "{empty}", --cache-dir, "{data}", --cache-backend, memory, --skip-db-update, --skip-java-db-update, --offline-scan, --disable-telemetry, --skip-version-check, --quiet, --format, cyclonedx, --output, "{report}", --input, "{target}"]
+# The same flaws as the image itself gives, from the list of its contents kept when it was published.
+released: ["{tool}", sbom, --config, "{empty}", --ignorefile, "{empty}", --cache-dir, "{data}", --cache-backend, memory, --skip-db-update, --skip-java-db-update, --skip-vex-repo-update, --offline-scan, --disable-telemetry, --skip-version-check, --quiet, --scanners, vuln, --format, json, --output, "{report}", "{target}"]
 exit: {0: done}
 report: {format: trivy, from: file, name: report.json}
 severity: {from: "property:severity", map: {critical: critical, high: high, medium: medium, low: low}, default: medium}

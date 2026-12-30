@@ -71,8 +71,9 @@ and the bytes that were checked are the bytes that are published. A file no
 tool can read makes the check incomplete, unless the settings name its kind
 (`publish.not_read`). A container image is checked in every architecture and
 every layer, deleted files included; a serious flaw in one of its packages
-stops it when a fix exists, and is listed when none does. The list of terms is itself confidential: it stays in
-the criterion, and a term is only ever named by its number.
+stops it when a fix exists, and is listed when none does. The list of terms is
+itself confidential: it stays in the criterion, and a term is only ever named
+by its number.
 
 ## 9. `rr-SEC-009` The Security Officer answers for it
 
@@ -80,3 +81,11 @@ The `Security Officer`, the role this module declares, accepts risks and
 changes the tools and the lists. Anyone may scan and read the findings. The
 record says who decided; a project that wants catalyst to refuse anyone else
 governs its findings with a `WORKFLOW-`.
+
+## 10. `rr-SEC-010` Checked again after it is done
+
+A pull request answers for what it brings, in its files and in each commit it
+adds; what was there before is the project's to fix. The project, and every
+released image still supported, are checked again every day, because new flaws
+are found in what did not change. A person decides that a release is no longer
+supported; until then a flaw in it is fixed by a new release.

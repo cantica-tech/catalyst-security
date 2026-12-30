@@ -65,6 +65,7 @@ class Publication:
     images: list[images.Image] = field(default_factory=list)
     digests: list[str] = field(default_factory=list)  # what a registry names them by
     inside: list[str] = field(default_factory=list)  # the paths in the images
+    contents: list[tuple[str, dict]] = field(default_factory=list)  # platform -> what that image holds (SBOM)
     part_missing: bool = False  # an architecture or a layer is not there to be checked
 
     def shown(self, path: str) -> str:

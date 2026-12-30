@@ -8,12 +8,15 @@ from dataclasses import dataclass, field
 from datetime import date
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
 from . import SecurityError
 from .definitions import CHECKS, PUBLISH_CHECKS, SEVERITIES, Tool
+
+if TYPE_CHECKING:
+    from .reports import Finding
 
 LISTS = ("tools", "models", "packages", "licences", "terms", "destinations")
 """The lists `lists.yaml` may hold."""
@@ -43,6 +46,11 @@ class Settings:
     def blocks_new(self, severity: str) -> bool:
         """Whether a finding nobody has decided on blocks at `severity`."""
         return self.new != "never" and SEVERITIES.index(severity) <= SEVERITIES.index(self.new)
+
+    def blocks_any(self, f: Finding, rules: dict[str, str]) -> bool:
+        """Whether one of these rules of `f` blocks. A package's flaw nobody has fixed yet never does, where the tool
+        says so."""
+        return any(self.blocks_new(s) for r, s in rules.items() if f.fixed is None or r in f.fixed)
 
 
 @dataclass(frozen=True)

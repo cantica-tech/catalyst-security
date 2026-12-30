@@ -37,7 +37,7 @@ OUTCOMES = ("done", "nothing")
 FORMATS = ("sarif", "betterleaks", "ferret", "trivy")
 """The report formats: SARIF, and those `reports` converts to it."""
 
-PLACEHOLDERS = {"tool", "target", "repo", "report", "files", "data", "empty", "scratch", "key", "terms"}
+PLACEHOLDERS = {"tool", "target", "repo", "report", "files", "data", "empty", "scratch", "key", "terms", "commits"}
 """What a command may ask to be filled in."""
 
 _SHA = re.compile(r"[0-9a-f]{64}")
@@ -86,7 +86,9 @@ class Tool:
     report: dict[str, str]
     severity: dict[str, Any]
     history: list[str] | None = None
+    commits: list[str] | None = None  # as `history`, for the commits a file lists
     contents: list[str] | None = None  # writes the list of what an image holds (SBOM)
+    released: list[str] | None = None  # checks such a list again, in place of the image
     text: list[str] | None = None  # prints the text of documents, for the tools that cannot open them
     files: dict[str, Asset] = field(default_factory=dict)
     env: dict[str, str] = field(default_factory=dict)
@@ -125,7 +127,9 @@ def parse(text: str) -> Tool:
             assets={k: _asset(v, f"{name} {k}") for k, v in raw["assets"].items()},
             run=raw["run"] if isinstance(raw["run"], dict) else {c: raw["run"] for c in raw["checks"]},  # noqa: C420
             history=raw.get("history"),
+            commits=raw.get("commits"),
             contents=raw.get("contents"),
+            released=raw.get("released"),
             text=raw.get("text"),
             exit=raw["exit"],
             report=raw["report"],
@@ -146,7 +150,8 @@ def parse(text: str) -> Tool:
         problems.append("its report needs a known `format`, and `from: stdout` or `from: file`")
     words = [*tool.severity.get("map", {}).values(), *tool.severity.get("rules", {}).values()]
     problems += [f"unknown severity {s}" for s in [*words, tool.severity.get("default")] if s not in SEVERITIES]
-    commands = [*tool.run.values(), tool.history or [], tool.text or [], tool.contents or []]
+    commands = [*tool.run.values(), *(c or [] for c in (tool.history, tool.commits, tool.text))]
+    commands += [tool.contents or [], tool.released or []]
     for part in [*(p for command in commands for p in command), *tool.env.values()]:
         problems += [f"unknown placeholder {{{p}}}" for p in re.findall(r"\{(\w+)\}", part) if p not in PLACEHOLDERS]
     if problems:

@@ -87,9 +87,11 @@ def run(
     key: str,
     walls: Cage,
     terms: Path | None = None,
+    commits: str = "",
 ) -> Ran:
     """Run `command` of `tool` in `own`, its private folder, and return its report. An exit code its definition does
-    not list, a missing report or a timeout is `failed`, never clean. `terms` is the listed terms' configuration."""
+    not list, a missing report or a timeout is `failed`, never clean. `terms` is the listed terms' configuration,
+    `commits` a file that lists them."""
     scratch = own / "scratch"
     scratch.mkdir(parents=True)
     empty = own / "empty"
@@ -106,6 +108,7 @@ def run(
         "scratch": str(scratch),
         "key": key,
         "terms": str(terms or ""),
+        "commits": commits,
     }
     try:
         done = subprocess.run(

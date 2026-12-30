@@ -125,10 +125,13 @@ class Match:
     record: Record | None = None
     fresh: dict[str, str] = field(default_factory=dict)  # its rules no record covers yet
     blocks: bool = False
+    before: bool = False  # it was there before the pull request
 
     @property
     def state(self) -> str:
         """`new`, `back` (it was fixed), `changed` (new advisories), or the record's own state."""
+        if self.before and (self.record is None or self.record.status == "Fixed"):
+            return "there before"
         if self.record is None:
             return "new"
         if self.record.status == "Fixed":
@@ -143,7 +146,7 @@ def _same(f: Finding, r: Record, history_read: bool) -> bool:
         return False
     if f.past & r.past:
         return True
-    if history_read and r.past:
+    if r.past and (history_read or f.past):  # `f.past`: it is in a commit this scan read, and not the recorded one
         return False
     return bool(f.marks & r.marks)
 
@@ -178,8 +181,7 @@ def compare(
         elif record and record.status == "Open" and not match.fresh:
             match.blocks = False
         else:
-            worst = min((match.fresh or f.rules).values(), key=SEVERITIES.index)
-            match.blocks = settings.blocks_new(worst)
+            match.blocks = settings.blocks_any(f, match.fresh or f.rules)
         out.append(match)
     order = {id(f): n for n, f in enumerate(found)}
     return sorted(out, key=lambda m: (not m.blocks, SEVERITIES.index(m.finding.severity), order[id(m.finding)]))
