@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from . import SecurityError, clean, definitions, reports, runner, settings, snapshot, store
+from . import SecurityError, clean, definitions, models, reports, runner, settings, snapshot, store
 from .definitions import CHECKS, SCAN_CHECKS, Tool
 
 
@@ -24,6 +24,7 @@ class Scan:
     unfinished: set[str] = field(default_factory=set)  # checks whose recorded findings cannot be closed
     notes: list[str] = field(default_factory=list)
     history: bool = False  # whether the git history was read
+    models: list[reports.Finding] = field(default_factory=list)  # every line that names one, allowed or not
 
 
 def jobs(
@@ -110,7 +111,27 @@ def files(
         scan.history |= run.what != "files"
     reports.mark(scan.found, snap.root)
     scan.found = reports.merge(scan.found)
+    judge_models(scan)
     return scan
+
+
+def judge_models(scan: Scan) -> None:
+    """Keep, of the models found, those refused here; the inventory itself stays in `scan.models`."""
+    scan.models = [f for f in scan.found if f.check == models.CHECK]
+    if not scan.models:
+        return
+    try:
+        here = models.managed()
+    except SecurityError as exc:
+        here = None
+        scan.incomplete.append(f"{models.CHECK}: {exc}")
+    refused, unknown = models.judge(scan.models, settings.load_lists()["models"], here, date.today())
+    scan.found = [f for f in scan.found if f.check != models.CHECK] + refused
+    if unknown:
+        scan.notes.append(
+            f"no list says whether {unknown} of the AI models used here {'is' if unknown == 1 else 'are'} allowed: "
+            "`catalyst security models` names them"
+        )
 
 
 @dataclass(frozen=True)

@@ -34,11 +34,11 @@ jobs:
         shell: bash
         run: |
           python3 -m pip install --quiet "uv==${UV_VERSION}"
-          uvx --python 3.13 --with pyyaml==6.0.5 pytest@9.2.0 -q tests/test_module.py tests/test_scan.py tests/test_publish.py tests/test_images.py tests/test_daily.py
+          uvx --python 3.13 --with pyyaml==6.0.5 pytest@9.2.0 -q tests/test_module.py tests/test_scan.py tests/test_publish.py tests/test_images.py tests/test_daily.py tests/test_models.py
 
   tools:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -53,7 +53,7 @@ jobs:
       - name: Each tool on a bad and a good sample
         run: |
           CATALYST_SECURITY_HOME="$RUNNER_TEMP/home" CATALYST_SECURITY_REQUIRE=1 \
-            uvx --python 3.13 --with pyyaml==6.0.5 pytest@9.2.0 -q tests/test_tools.py tests/test_images.py -k 'not by_the_command'
+            uvx --python 3.13 --with pyyaml==6.0.5 pytest@9.2.0 -q tests/test_tools.py tests/test_images.py tests/test_models.py -k 'not by_the_command and not answers_for'
       - name: Fetch the latest released kernel
         id: kernel
         env:
@@ -76,10 +76,4 @@ jobs:
         run: |
           CATALYST_SECURITY_HOME="$RUNNER_TEMP/home" CATALYST_SECURITY_REQUIRE=1 \
             CATALYST_PYZ="$RUNNER_TEMP/catalyst.pyz" CATALYST_KERNEL="$RUNNER_TEMP/kernel" \
-            uvx --python 3.13 --with pyyaml==6.0.5 pytest@9.2.0 -q tests/test_install.py tests/test_publish.py tests/test_images.py
-      - name: The pull-request gate and the daily check, on an installation of their own
-        if: steps.kernel.outputs.ready == 'yes'
-        run: |
-          CATALYST_SECURITY_HOME="$RUNNER_TEMP/home" CATALYST_SECURITY_REQUIRE=1 \
-            CATALYST_PYZ="$RUNNER_TEMP/catalyst.pyz" CATALYST_KERNEL="$RUNNER_TEMP/kernel" \
-            uvx --python 3.13 --with pyyaml==6.0.5 pytest@9.2.0 -q tests/test_daily.py
+            uvx --python 3.13 --with pyyaml==6.0.5 pytest@9.2.0 -q tests/test_install.py tests/test_publish.py tests/test_images.py tests/test_daily.py tests/test_models.py

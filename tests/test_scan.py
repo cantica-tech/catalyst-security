@@ -280,19 +280,19 @@ def test_black_beats_an_accepted_entry_and_red_waits_for_one() -> None:
         ("security", "use: {code: [opengrep]}"),
         (
             "security",
-            "use: {code: [rm], secrets: [], dependencies: [], workflows: [], terms: [], personal-data: [], metadata: []}\npublish: {public: [secrets], customers: [secrets], internal: [secrets]}",
+            "use: {code: [rm], secrets: [], dependencies: [], workflows: [], models: [], terms: [], personal-data: [], metadata: []}\npublish: {public: [secrets], customers: [secrets], internal: [secrets]}",
         ),
         (
             "security",
-            "use: {code: [zizmor], secrets: [], dependencies: [], workflows: [], terms: [], personal-data: [], metadata: []}\npublish: {public: [secrets], customers: [secrets], internal: [secrets]}",
+            "use: {code: [zizmor], secrets: [], dependencies: [], workflows: [], models: [], terms: [], personal-data: [], metadata: []}\npublish: {public: [secrets], customers: [secrets], internal: [secrets]}",
         ),
         (
             "security",
-            "use: {code: [], secrets: [], dependencies: [], workflows: [], terms: [], personal-data: [], metadata: []}\npublish: {public: [secrets], customers: [secrets], internal: [secrets]}\nblok: {}",
+            "use: {code: [], secrets: [], dependencies: [], workflows: [], models: [], terms: [], personal-data: [], metadata: []}\npublish: {public: [secrets], customers: [secrets], internal: [secrets]}\nblok: {}",
         ),
         (
             "security",
-            "use: {code: [], secrets: [], dependencies: [], workflows: [], terms: [], personal-data: [], metadata: []}\npublish: {public: [secrets], customers: [secrets], internal: [secrets]}\nblock: {new: hihg}",
+            "use: {code: [], secrets: [], dependencies: [], workflows: [], models: [], terms: [], personal-data: [], metadata: []}\npublish: {public: [secrets], customers: [secrets], internal: [secrets]}\nblock: {new: hihg}",
         ),
         ("lists", "terms: {unlisted: red}"),
         ("lists", "tool: {black: [x]}"),

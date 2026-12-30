@@ -36,7 +36,9 @@ def compare(root: Path, base: Path, start: str, matches: list[Match], rules: Set
                 r: s for r, s in (m.fresh or f.rules).items() if not ({r} | f.also.get(r, set())) & set(same.rules)
             }
             m.before = not brought
-            if f.check != "secrets" or rules.secrets != "always":  # one nobody has decided on blocks everyone
+            if f.refused:
+                m.blocks = f.refused == "black"  # never, even where it already was
+            elif f.check != "secrets" or rules.secrets != "always":  # one nobody has decided on blocks everyone
                 m.blocks = rules.blocks_any(f, brought)
     # what could not be checked there is not known to be old, so it still blocks
     return [f"before the pull request, {line}" for line in (*old.incomplete, *old.unread)]

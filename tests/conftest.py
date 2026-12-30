@@ -84,7 +84,7 @@ class Deployment:
         return done.stdout
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def deployment(tmp_path_factory: pytest.TempPathFactory) -> Deployment:
     """This checkout installed on the kernel under test, its program trusted, with one rule and one scan target."""
     pyz, kernel = os.environ.get("CATALYST_PYZ"), os.environ.get("CATALYST_KERNEL")

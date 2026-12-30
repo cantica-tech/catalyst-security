@@ -167,6 +167,10 @@ def compare(
     for f in sorted(found, key=lambda f: not f.past):
         record = next((r for r in free if _same(f, r, history_read)), None)
         match = Match(f, record)
+        if f.refused:  # by a list, which is where it is decided on
+            match.blocks = True
+            out.append(match)
+            continue
         if record:
             free.remove(record)
             # one rule per finding outside dependencies; two tools may name it differently, so only packages compare

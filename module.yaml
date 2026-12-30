@@ -145,6 +145,8 @@ commands:
   - name: security-publish-check
     description: Have the chosen tools check the exact files about to be published
     argument_hint: "<path> [public|customers|internal]"
+  - name: security-models
+    description: List the AI models the project names, and whether each may be used here
   - name: security-watch
     description: Check the project and what was already released with today's lists, and say what changed
   - name: security-triage
@@ -164,7 +166,7 @@ required_paths:
 roles:
   - id: security-officer
     name: Security Officer
-    actions: ["accept a risk, with a reason and an end date", "change the tools and the red and black lists", "/security-setup", "/security-scan", "/security-publish-check", "/security-watch", "/security-triage"]
+    actions: ["accept a risk, with a reason and an end date", "change the tools and the red and black lists", "/security-setup", "/security-scan", "/security-publish-check", "/security-models", "/security-watch", "/security-triage"]
     reconciliation: propose
 
 contributions:

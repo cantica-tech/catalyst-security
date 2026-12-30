@@ -20,6 +20,7 @@ open-source, tools check what a project produces. It contains no scanner of its 
 | `catalyst security released [--end <version>]` | Lists the released images `watch` checks, or ends one's support |
 | `catalyst security findings` | Lists the recorded findings, most severe first |
 | `catalyst security triage <id> …` | Records a person's decision on one or several: accept until a date, or not a real problem |
+| `catalyst security models` | Lists the AI models the project names, and whether each may be used here |
 | `catalyst security tools` | Shows the tools of each check, and whether each works here |
 | `catalyst security lists` | Shows the red and black lists |
 
@@ -31,14 +32,41 @@ Exit codes: `0` complete, nothing blocks; `1` something was not checked; `2` fin
 | Secrets | [Betterleaks](https://github.com/betterleaks/betterleaks) | The files and the whole git history |
 | Dependencies | [OSV-Scanner](https://github.com/google/osv-scanner) | Lock files |
 | Workflows | [zizmor](https://github.com/zizmorcore/zizmor) | GitHub Actions |
+| AI models | Opengrep, with this module's own list of model names | Source files, settings, and what an agent runs on |
 | Personal data, hidden metadata | [Ferret Scan](https://github.com/awslabs/ferret-scan) | What is published |
 | Listed terms, secrets | Betterleaks | What is published |
 | Packages of a container image, how it is built | [Trivy](https://github.com/aquasecurity/trivy) | An image about to be published |
 
 Ferret Scan can also check secrets, instead of Betterleaks or beside it.
 
-**Not there yet:** AI models. The red and black lists of models, packages and licences are not applied either; a scan
-says it is incomplete while one of them has an entry.
+**Not there yet:** the red and black lists of packages and licences. A scan says it is incomplete while one of them has
+an entry.
+
+## The AI models in use
+
+`catalyst security models` lists every AI model the project's files name and says who allows it. Two lists decide, and
+a model must pass both:
+
+- **the project's own**, `models` in `security/lists.yaml`. Once `allowed` has an entry, any other model is red: it
+  blocks until a person accepts it there, with a reason and an end date. A black one blocks always;
+- **this machine's**: Claude Code's managed settings (`availableModels`, `deniedModels`), read by Claude Code's own
+  rules. They speak about Claude models only, and the project cannot let through what they refuse.
+
+```yaml
+models:
+  allowed: ["claude-*", "text-embedding-3-*"]
+  black: ["*-preview"]
+```
+
+An entry covers every spelling of a model: `claude-opus-5-6` is also `us.anthropic.claude-opus-5-6-v1:0`. With no list
+at all, the answer is "not known": nothing blocks, and each scan says so. `scan`, `gate` and `watch` check the models
+too; `gate` stops a pull request for a red model only when it brings it.
+
+Limits: it sees the names written in the files, not a model chosen while the program runs, nor a family missing from its
+list ([`rules/models.yaml`](src/catalyst_security/rules/models.yaml)). Names in documents are not counted as use.
+Settings that Anthropic's servers deliver to Claude Code are not on the machine in a documented place, so they are not
+read. A build machine usually has no managed settings: there, only the project's list decides. Nothing here stops a call
+to a model as it happens.
 
 ## Before you publish
 
@@ -128,6 +156,7 @@ use:
   secrets: [betterleaks]        # or [ferret-scan], or both
   dependencies: [osv-scanner]
   workflows: [zizmor]
+  models: [opengrep]
   terms: [betterleaks]
   personal-data: [ferret-scan]
   metadata: [ferret-scan]

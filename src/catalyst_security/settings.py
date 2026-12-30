@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 LISTS = ("tools", "models", "packages", "licences", "terms", "destinations")
 """The lists `lists.yaml` may hold."""
 
-APPLIED = ("tools", "terms", "destinations")
+APPLIED = ("tools", "models", "terms", "destinations")
 """The lists this version applies, the last two to publications; an entry in another one makes a scan incomplete."""
 
 AUDIENCES = ("public", "customers", "internal")
@@ -61,29 +61,38 @@ class Refusals:
     red: list[str] = field(default_factory=list)
     accepted: list[dict[str, Any]] = field(default_factory=list)
     unlisted: str = "allow"
+    allowed: list[str] = field(default_factory=list)  # of models only: with one, what is not on it is red
 
     @property
     def used(self) -> bool:
         """Whether the list refuses anything."""
-        return bool(self.black or self.red or self.unlisted != "allow")
+        return bool(self.black or self.red or self.allowed or self.unlisted != "allow")
 
     def verdict_of(self, entry: str, today: date) -> bool:
         """Whether a person let this red entry itself through, and still does."""
         return any(a["entry"] == entry and a["until"] >= today for a in self.accepted)
 
-    def verdict(self, name: str, today: date) -> tuple[str, str]:
-        """`black`, `red` or `allow` for `name`, and why. Black wins over everything, an accepted red entry included."""
-        if hit := next((p for p in self.black if fnmatchcase(name, p)), None):
+    def verdict(self, name: str | list[str], today: date) -> tuple[str, str]:
+        """`black`, `red` or `allow` for `name`, or for something with several names, and why. Black wins over
+        everything, an accepted red entry included."""
+        known = [name] if isinstance(name, str) else name
+
+        def first(entries: list[str]) -> str | None:
+            """The first of these entries that names it."""
+            return next((p for p in entries if any(fnmatchcase(n, p) for n in known)), None)
+
+        if hit := first(self.black):
             return "black", f"on the black list ({hit})"
-        hit = next((p for p in self.red if fnmatchcase(name, p)), None)
-        if hit is None and self.unlisted == "allow":
+        hit = first(self.red)
+        if hit is None and (self.unlisted == "allow" or first(self.allowed)):
             return "allow", ""
         if hit is None and self.unlisted == "black":
             return "black", "on no list, and everything unlisted is black here"
         for a in self.accepted:
-            if fnmatchcase(name, a["entry"]) and a["until"] >= today:
+            if first([a["entry"]]) and a["until"] >= today:
                 return "allow", f"red, accepted until {a['until']}: {a['reason']}"
-        return "red", f"on the red list ({hit or 'unlisted'}), and no decision in force lets it through"
+        where = f"on the red list ({hit})" if hit else "not on the list of what is allowed"
+        return "red", f"{where}, and no decision in force lets it through"
 
 
 def folder() -> Path:
@@ -180,7 +189,8 @@ def load_lists() -> dict[str, Refusals]:
         part = raw.get(name) or {}
         if not isinstance(part, dict):
             raise SecurityError(f"{where} holds `black`, `red`, `accepted` and `unlisted`")
-        _refuse_unknown(part, ("black", "red", "accepted", "unlisted"), where)
+        extra = ("allowed",) if name == "models" else ()
+        _refuse_unknown(part, ("black", "red", "accepted", "unlisted", *extra), where)
         accepted = part.get("accepted") or []
         if not isinstance(accepted, list):
             raise SecurityError(f"{where}, `accepted` is a list")
@@ -188,10 +198,15 @@ def load_lists() -> dict[str, Refusals]:
             whole = isinstance(a, dict) and set(a) == {"entry", "reason", "until"}
             if not whole or type(a["until"]) is not date or not str(a["entry"]).strip() or not str(a["reason"]).strip():
                 raise SecurityError(f"{where}: an accepted entry needs `entry`, `reason` and `until` (YYYY-MM-DD)")
-        if part.get("unlisted", "allow") not in UNLISTED:
+        allowed = _names(part.get("allowed") or [], f"{where}, `allowed`")
+        unlisted = part.get("unlisted", "red" if allowed else "allow")
+        if unlisted not in UNLISTED:
             raise SecurityError(f"{where}, `unlisted` is one of {', '.join(UNLISTED)}")
         black, red = (_names(part.get(k) or [], f"{where}, `{k}`") for k in ("black", "red"))
         if name == "terms" and part.get("unlisted", "allow") != "allow":
             raise SecurityError(f"{where}: every word is unlisted, so `unlisted` has no use here")
-        out[name] = Refusals(black, red, accepted, part.get("unlisted", "allow"))
+        if name == "models":  # a model's name has no case
+            black, red, allowed = ([e.lower() for e in part] for part in (black, red, allowed))
+            accepted = [{**a, "entry": str(a["entry"]).lower()} for a in accepted]
+        out[name] = Refusals(black, red, accepted, unlisted, allowed)
     return out

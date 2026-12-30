@@ -22,6 +22,7 @@ from . import (
     definitions,
     gate,
     images,
+    models,
     publication,
     records,
     released,
@@ -147,6 +148,8 @@ def cmd_lists(args: argparse.Namespace) -> int:
             continue
         for colour in ("black", "red"):
             print(f"  {colour}: {', '.join(getattr(part, colour)) or 'none'}")
+        if name == models.CHECK:
+            print(f"  allowed: {', '.join(part.allowed) or 'not said'}")
         for a in part.accepted:
             ended = " (ended)" if a["until"] < date.today() else ""
             print(f"  accepted: {a['entry']} until {a['until']}{ended}: {a['reason']}")
@@ -423,6 +426,7 @@ def _keep(
 ) -> None:
     """Record what was found, and close what is no longer reported by the checks that read everything."""
     out = sys.stderr if args.json else sys.stdout
+    matches = [m for m in matches if not m.finding.refused]  # decided on in the lists
     written = [i for m in matches if (i := records.record(m, target["id"], rules, today, args.signer))]
     seen = {m.record.id for m in matches if m.record}
     gone = [r for r in known if r.status in ("Open", "Accepted") and r.id not in seen and r.check in checked]
@@ -517,6 +521,49 @@ def _print(
         print(f"{blocking} finding{'s' * (blocking > 1)} block{'s' * (blocking == 1)}.")
     elif not scan.incomplete and not scan.unread and not refused:
         print("Complete. Nothing blocks." if matches else "Complete. Nothing found by the tools chosen.")
+
+
+# --- models ---------------------------------------------------------------------
+def cmd_models(args: argparse.Namespace) -> int:
+    """The AI models the project's files name, and whether each may be used here."""
+    root, today = project(), date.today()
+    base = Path(tempfile.mkdtemp(prefix="catalyst-security-"))  # readable by this user only
+    try:
+        snap = snapshot.take(root, runner.private(base / "files"))
+        scan = scanning.files(snap, base, root, None, checks=(models.CHECK,))
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+    listed = settings.load_lists()["models"]
+    try:
+        here = models.managed()
+    except SecurityError:
+        here = None  # the scan says so
+    rows: dict[str, dict] = {}
+    for f in scan.models:
+        kind, why = models.verdict(f.model, listed, here, today)
+        row = rows.setdefault(f.model, {"model": f.model, "verdict": kind, "why": why, "places": []})
+        row["places"].append(f.place)
+    order = ("black", "red", "unknown", "allow")
+    found = sorted(rows.values(), key=lambda r: (order.index(r["verdict"]), r["model"].lower()))
+    refused = any(r["verdict"] in ("black", "red") for r in found)
+    code = BLOCKED if refused else INCOMPLETE if scan.incomplete or scan.unread else OK
+    speaks = [n for n, on in (("security/lists.yaml", listed.used), (here.source if here else "", here)) if on]
+    if args.json:
+        missing = [*scan.incomplete, *scan.unread]
+        print(json.dumps({"models": found, "lists": speaks, "not_checked": missing}, indent=2))
+        return code
+    words = {"black": "REFUSED", "red": "REFUSED", "unknown": "not known", "allow": "allowed"}
+    for r in found:
+        print(f"{words[r['verdict']]:<10} {clean(r['model'])}{'  ' + clean(r['why']) if r['why'] else ''}")
+        places = r["places"][:5] + [f"and {len(r['places']) - 5} more"] * (len(r["places"]) > 5)
+        print("".join(f"             {clean(p)}\n" for p in places), end="")
+    print(f"\nDecided by: {' and '.join(speaks) or 'nothing, no list here is about models'}.")
+    if not speaks:
+        print("To say which are allowed, list them under `models`, `allowed`, in security/lists.yaml.")
+    for line in (*scan.incomplete, *scan.unread):
+        print(f"NOT CHECKED: {line}")
+    print("Only models named in the files are seen, not one chosen while the program runs.")
+    return code
 
 
 # --- gate, watch, released ------------------------------------------------------
@@ -719,6 +766,8 @@ def parser() -> argparse.ArgumentParser:
     p = add("tools", cmd_tools, "the tools of each check, and whether each works here")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p = add("lists", cmd_lists, "the project's red and black lists")
+    p.add_argument("--json", action="store_true", help="machine-readable output")
+    p = add("models", cmd_models, "the AI models the project names, and whether each may be used here")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p = add("scan", cmd_scan, "check the project, one path, or only what changed")
     p.add_argument("path", nargs="?", default=".", help="a file or folder of the project (default: all of it)")

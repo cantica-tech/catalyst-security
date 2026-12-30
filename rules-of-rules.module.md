@@ -89,3 +89,11 @@ adds; what was there before is the project's to fix. The project, and every
 released image still supported, are checked again every day, because new flaws
 are found in what did not change. A person decides that a release is no longer
 supported; until then a flaw in it is fixed by a new release.
+
+## 11. `rr-SEC-011` Only authorized AI models
+
+An AI model is used only when every list that speaks about it allows it: the
+project's, and that of the administrators of the machine. Where no list does,
+the answer is "not known", and is said. A person may accept a red model until a
+date; nobody here may accept one the administrators refuse. An agent keeps to
+the same lists for the models it proposes and the sub-agents it starts.

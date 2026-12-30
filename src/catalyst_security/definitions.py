@@ -16,7 +16,7 @@ import yaml
 
 from . import SecurityError
 
-SCAN_CHECKS = ("code", "secrets", "dependencies", "workflows")
+SCAN_CHECKS = ("code", "secrets", "dependencies", "workflows", "models")
 """What `scan` checks in a project."""
 
 IMAGE_CHECKS = ("image-packages", "image-build")
@@ -37,7 +37,20 @@ OUTCOMES = ("done", "nothing")
 FORMATS = ("sarif", "betterleaks", "ferret", "trivy")
 """The report formats: SARIF, and those `reports` converts to it."""
 
-PLACEHOLDERS = {"tool", "target", "repo", "report", "files", "data", "empty", "scratch", "key", "terms", "commits"}
+PLACEHOLDERS = {
+    "tool",
+    "target",
+    "repo",
+    "report",
+    "files",
+    "data",
+    "empty",
+    "scratch",
+    "key",
+    "terms",
+    "commits",
+    "rules",
+}
 """What a command may ask to be filled in."""
 
 _SHA = re.compile(r"[0-9a-f]{64}")

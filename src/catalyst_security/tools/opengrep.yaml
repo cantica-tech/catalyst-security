@@ -1,10 +1,10 @@
 # Opengrep: patterns over the abstract syntax of source code. The two rules it starts with are MIT-licensed; the large
 # community set is not used (its licence forbids selling a product built on it, and it is no longer maintained).
 tool: opengrep
-summary: unsafe patterns in source code and settings
+summary: unsafe patterns in source code and settings, and the AI models they name
 home: https://github.com/opengrep/opengrep
 licence: LGPL-2.1
-checks: [code]
+checks: [code, models]
 version: 2.2.0
 assets:
   darwin-amd64:
@@ -27,7 +27,10 @@ files:
     url: https://raw.githubusercontent.com/AikidoSec/opengrep-rules/7ac79affecf709eb7263a243b518a417cd7e0ab2/rules/npm_staged_publishing_missing/npm_staged_publishing_missing.yaml
     sha256: e93747ca1faafec062844f29490987aa94109c443df73e2e6dfa0d2d11ec1b83
 # The project's own comments and ignore files hide nothing here: only a recorded decision does.
-run: ["{tool}", scan, --sarif, --disable-nosem, --x-ignore-semgrepignore-files, --max-target-bytes=0, --config, "{files}/prompt-injection.yaml", --config, "{files}/npm-staged-publishing.yaml", "{target}"]
+run:
+  code: ["{tool}", scan, --sarif, --disable-nosem, --x-ignore-semgrepignore-files, --max-target-bytes=0, --config, "{files}/prompt-injection.yaml", --config, "{files}/npm-staged-publishing.yaml", "{target}"]
+  # An inventory, not flaws: this program's own rules name the models, and the project's lists judge them.
+  models: ["{tool}", scan, --sarif, --disable-nosem, --x-ignore-semgrepignore-files, --max-target-bytes=0, --config, "{rules}/models.yaml", "{target}"]
 exit: {0: done, 1: done}
 report: {format: sarif, from: stdout}
 severity: {from: level, map: {error: high, warning: medium, note: low, none: low}, default: medium}

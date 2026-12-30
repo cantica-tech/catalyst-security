@@ -24,7 +24,7 @@ The laws the `security` module adds to catalyst's ten (the kernel's
 | Invariant | Law | Enforced by |
 |---|---|---|
 | INV-SEC-1 the project's settings choose among the module's tools, and never hold a command | SEC-L1 | `catalyst security`: the definitions are in its program; an unknown name or key stops it |
-| INV-SEC-2 black wins over every decision; red waits for one | SEC-L2 | `catalyst security`: the tools list before a tool runs; the other lists make a scan incomplete until this module checks them; `terms` and `destinations` in `publish-check` |
+| INV-SEC-2 black wins over every decision; red waits for one | SEC-L2 | `catalyst security`: the tools list before a tool runs; `models` in every scan; `packages` and `licences` make a scan incomplete until this module checks them; `terms` and `destinations` in `publish-check` |
 | INV-SEC-3 an exit code a definition does not list, a missing report, a missing tool or an old vulnerability list is an incomplete scan | SEC-L1 | `catalyst security scan` (exit `1`) |
 | INV-SEC-4 a tool is the file its definition pins | SEC-L1 | `catalyst security`: its SHA-256, at installation and before each scan |
 | INV-SEC-5 an accepted finding has its end date and its reason | SEC-L2 | the `Accepted` guard (`section_written: Decision`, `holds`), `catalyst security triage` |
@@ -36,3 +36,4 @@ The laws the `security` module adds to catalyst's ten (the kernel's
 | INV-SEC-11 an architecture or a layer that is missing or cannot be opened, or a system without fixes, is never a sound image | SEC-L1 | `catalyst security publish-check`: named as not checked (exit `1`), or blocking |
 | INV-SEC-12 a pull request is let through for an old problem only when the commit it starts from has it too | SEC-L1 | `catalyst security gate`: what it cannot compare still blocks |
 | INV-SEC-13 a released image is checked until a person ends its support | SEC-L2 | `catalyst security watch`; `catalyst security released --end` (exit `3`, reason kept) |
+| INV-SEC-14 a model the machine's administrators refuse is never let through by the project | SEC-L2 | `catalyst security models`, `scan`, `gate`, `watch`; managed settings that cannot be read make them incomplete |

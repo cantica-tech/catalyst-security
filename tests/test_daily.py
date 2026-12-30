@@ -92,6 +92,8 @@ def test_the_history_is_copied_however_git_keeps_it(repo: Path, tmp_path: Path, 
     """From a linked worktree on a commit no branch holds, with a pack `git maintenance` named, inside a git hook; and
     the project's own repository is not written to."""
     first = at(repo)
+    git(repo, "config", "maintenance.auto", "false")  # after a commit it would write there in the background
+    git(repo, "config", "gc.auto", "0")
     git(repo, "gc", "-q")
     for part in list((repo / ".git/objects/pack").glob("pack-*")):
         part.rename(part.with_name(part.name.replace("pack-", "loose-", 1)))

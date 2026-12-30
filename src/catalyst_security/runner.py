@@ -8,6 +8,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from importlib import resources
 from pathlib import Path
 
 from . import SecurityError, clean, store
@@ -109,7 +110,12 @@ def run(
         "key": key,
         "terms": str(terms or ""),
         "commits": commits,
+        "rules": str(own / "rules"),
     }
+    if any("{rules}" in part for part in command):  # this program is one file: its rules are written out for the tool
+        (own / "rules").mkdir()
+        for f in (resources.files(__package__) / "rules").iterdir():
+            (own / "rules" / f.name).write_bytes(f.read_bytes())
     try:
         done = subprocess.run(
             [*walls.wrap(own), *(part.format(**values) for part in command)],

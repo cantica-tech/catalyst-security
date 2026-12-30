@@ -13,7 +13,7 @@
 | Security finding | `findings/` | `FIND-` | its scan target (`Target`) |
 
 What each needs and when it closes: `Rules-of-Rules.md`, the module's part
-(SEC-L1 to SEC-L3, `rr-SEC-001` to `rr-SEC-010`). The settings are
+(SEC-L1 to SEC-L3, `rr-SEC-001` to `rr-SEC-011`). The settings are
 `security/security.yaml` and `security/lists.yaml` in the criterion.
 
 ## 4. Slash-command entry points
@@ -24,6 +24,8 @@ What each needs and when it closes: `Rules-of-Rules.md`, the module's part
   project, and record what they find.
 - `/security-publish-check <path> [public|customers|internal]` — have the
   chosen tools check the exact files about to be published.
+- `/security-models` — list the AI models the project names, and whether each
+  may be used here.
 - `/security-watch` — check the project and what was already released, with
   today's lists, and say what changed.
 - `/security-triage <FIND-id>` — record a person's decision on a finding.
@@ -103,6 +105,20 @@ When the user enters `/security-publish-check <path> [public|customers|internal]
 6. For an image, run the check of what is published with `--release <version>
    --target <SCAN-id>`: it keeps what the image holds, so that
    `/security-watch` checks it from then on.
+
+When the user enters `/security-models`:
+
+1. Run `catalyst security models` and show the models that are refused, then
+   those nothing speaks about, then the rest in brief. Say that it sees only
+   names written in the files.
+2. When no list speaks about models, ask which ones the project may use, and
+   propose the entries for `models`, `allowed`, in `security/lists.yaml`.
+3. For a refused model, propose an allowed one that does the same work. For a
+   red one the user may also decide to accept it, under `accepted` with a
+   reason and an end date. What this machine's administrators refuse is theirs
+   to change: never propose a way around it.
+4. Every change to the list is the user's decision (SEC-L2), and is recorded in
+   the journal as in `/security-setup`.
 
 When the user enters `/security-watch`:
 

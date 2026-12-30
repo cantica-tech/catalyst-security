@@ -1,0 +1,39 @@
+# What names an AI model in a project's files, for Opengrep. A result is not a flaw: it is one line of an inventory,
+# compared afterwards with the models allowed here. The names are matched as text, so any language and any settings file
+# is read alike. A name must stand where a value does (in quotes, or after `=`, `:` or `/`), so prose is not use, and
+# must carry a version or a size, so a library such as `llama-index` is not a model. Documents are not read. A family that is missing here is
+# missing from the inventory.
+rules:
+  # A provider may stand before the name (`us.anthropic.claude-…`, `openai/gpt-…`), a date or a size after it.
+  - id: hosted
+    message: "$MODEL"
+    severity: INFO
+    languages: [regex]
+    paths:
+      exclude: ["*.md", "*.mdx", "*.rst", "*.adoc", "*.txt", "CHANGELOG*", "LICENSE*"]
+    pattern-regex: >-
+      (?i)(?:["'`=/]|(?<!https)(?<!http):)\s*(?<![\w.@-])(?P<MODEL>(?:[\w-]+[./]){0,3}(?:claude-(?:(?:instant|opus|sonnet|haiku|fable|mythos)-)?\d|claude-(?:opus|sonnet|haiku|fable|mythos)-latest|gpt-(?:\d|oss|image|realtime|audio)|chatgpt-\d|o[134](?:-mini|-pro|-preview|-deep-research)|text-embedding-|dall-e-\d|whisper-\d|sora-\d|gemini-(?:\d|embedding|pro|flash)|imagen-\d|veo-\d|command-(?:r|a)(?![a-z])|embed-(?:english|multilingual|v\d)|rerank-(?:english|multilingual|v\d)|grok-\d|sonar-(?:pro|reasoning|deep)|amazon\.(?:nova|titan)-|kimi-k\d|glm-\d)[\w.:@-]*)(?=["'`\s,;)\]}<\[]|$)
+  - id: open
+    message: "$MODEL"
+    severity: INFO
+    languages: [regex]
+    paths:
+      exclude: ["*.md", "*.mdx", "*.rst", "*.adoc", "*.txt", "CHANGELOG*", "LICENSE*"]
+    pattern-regex: >-
+      (?i)(?:["'`=/]|(?<!https)(?<!http):)\s*(?<![\w.@-])(?P<MODEL>(?:[\w-]+/){0,2}(?:(?:meta-)?llama-?\d|codellama|mistral-(?:\d|nemo|tiny|small|medium|large)|mixtral-|ministral-|magistral-|devstral|codestral|pixtral-|deepseek-(?:v?\d|r\d|chat|coder|reasoner)|qwen-?\d|qwq-|gemma-?\d|phi-?\d|falcon-?\d|bge-(?:small|base|large|m3|reranker)|e5-(?:small|base|large)|gte-(?:small|base|large)|nomic-embed-|mxbai-|all-minilm-|all-mpnet-|jina-(?:embeddings|reranker))[\w.:@-]*)(?=["'`\s,;)\]}<]|$)
+  # Whatever its name: what these calls load is a model.
+  - id: loaded
+    message: "$MODEL"
+    severity: INFO
+    languages: [regex]
+    pattern-regex: >-
+      (?:SentenceTransformer|CrossEncoder|TextEmbedding|(?:Auto|[A-Z])\w*\.from_pretrained|(?<![\w.])from_pretrained)\(\s*(?:model(?:_name)?\s*=\s*|model_name_or_path\s*=\s*)?["'](?P<MODEL>[\w.-]+(?:/[\w.-]+)?)["']
+  # What an agent runs on, documents included: a short name counts here, and only here.
+  - id: agent
+    message: "$MODEL"
+    severity: INFO
+    languages: [regex]
+    paths:
+      include: ["**/.claude/**", "**/agents/**/*.md", "**/skills/**/*.md", "**/commands/**/*.md"]
+    pattern-regex: >-
+      (?m)^\s*"?model"?\s*:\s*["']?(?P<MODEL>(?:opus|sonnet|haiku|fable|mythos|(?:[\w-]+[./]){0,3}(?:claude|gpt|gemini|grok|o\d|codex)-[\w.:@-]+)(?:\[1m\])?)["']?\s*,?\s*$

@@ -103,7 +103,7 @@ def test_a_list_it_cannot_check_or_a_black_tool_makes_the_scan_incomplete(life: 
     before = lists.read_text()
     try:
         lists.write_text(
-            before.replace("models: {}", "models: {black: [x]}").replace("tools: {}", "tools: {black: [zizmor]}")
+            before.replace("packages: {}", "packages: {black: [x]}").replace("tools: {}", "tools: {black: [zizmor]}")
         )
         result = scan(life, code=2)
         assert not result["complete"] and len(result["not_checked"]) == 2

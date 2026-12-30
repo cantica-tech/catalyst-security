@@ -43,6 +43,8 @@ class Finding:
     commit: str = ""  # a secret found in the history: the commit that has it
     marks: set[str] = field(default_factory=set)  # what a later scan recognizes it by, in the files
     past: set[str] = field(default_factory=set)  # the same, in the history
+    model: str = ""  # the AI model it names
+    refused: str = ""  # `black` or `red`: decided on in the project's lists, never as a finding
     value: str = ""  # tells copies of one secret apart from two secrets; random per scan, never shown or kept
 
     @property
@@ -291,6 +293,10 @@ def read(tool: Tool, check: str, report: bytes, target: Path) -> list[Finding]:
             title = TITLES[check].format(rule_id) if check in TITLES else clean(text, 160) or rule_id
             if rule_id.startswith("intellectual_property:"):
                 title = "Notice of rights or confidentiality"
+            if check == "models":  # the rules' message is the name itself; two of them may know it
+                if not any((f.path, f.line, f.model) == (path, line, text) for f in out):
+                    out.append(Finding(check, {rule_id: severity}, path, title, {tool.name}, line, model=text))
+                continue
             commit = str(extra.get("commit") or "")
             value = str(extra.get("value") or "")
             out.append(Finding(check, {rule_id: severity}, path, title, {tool.name}, line, commit=commit, value=value))
@@ -306,13 +312,13 @@ def mark(findings: list[Finding], target: Path) -> None:
     for f in sorted(findings, key=lambda f: (f.path, f.line)):
         if f.package:
             continue
-        rule = next(iter(f.rules))
+        rule = f.model or next(iter(f.rules))
         if f.commit:
             where = (f.check, f.path, rule, f.commit)
             seen[where] += 1
             f.past.add(_mark(*where, seen[where]))
             continue
-        line = _text_of(target, f.path, f.line) if f.check not in TITLES else ""
+        line = _text_of(target, f.path, f.line) if f.check not in TITLES and not f.model else ""
         where = (f.check, f.path, rule, line)
         seen[where] += 1
         f.marks.add(_mark(*where, seen[where]))
