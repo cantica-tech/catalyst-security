@@ -33,6 +33,13 @@ def result(rule: str, path: str, line: int = 1, text: str = "bad", **more: objec
     return {"ruleId": rule, "message": {"text": text}, "locations": [{"physicalLocation": spot}], **more}
 
 
+def ferret(kind: str, path: str, text: str = "[HIDDEN]", confidence: str = "HIGH") -> bytes:
+    """A Ferret Scan report of one result, `kind` being `<check>:<type>`."""
+    validator, _colon, of = kind.partition(":")
+    one = {"filename": path, "line_number": 1, "validator": validator, "type": of, "text": text}
+    return json.dumps({"results": [{**one, "confidence_level": confidence}]}).encode()
+
+
 def tool(name: str) -> definitions.Tool:
     """A definition the program ships."""
     return definitions.load()[name]
@@ -55,9 +62,11 @@ def test_only_a_listed_exit_code_is_a_result(tmp_path: Path, monkeypatch, code: 
     """An exit code the definition does not list, or no exit at all, is a failure."""
     monkeypatch.setattr(store, "program", lambda _t: Path(sys.executable))
     stand_in = replace(
-        tool("zizmor"), run=["{tool}", "-c", f"import sys, time; {code}"], timeout=2 if "sleep" in code else 60
+        tool("zizmor"),
+        run={"workflows": ["{tool}", "-c", f"import sys, time; {code}"]},
+        timeout=2 if "sleep" in code else 60,
     )
-    ran = runner.run(stand_in, stand_in.run, tmp_path, tmp_path, tmp_path / "own", "k", NO_CAGE)
+    ran = runner.run(stand_in, stand_in.run["workflows"], tmp_path, tmp_path, tmp_path / "own", "k", NO_CAGE)
     assert ran.outcome == outcome
 
 
@@ -95,6 +104,7 @@ def test_a_tool_is_cut_off_from_the_network_or_the_scan_says_so(tmp_path: Path) 
         sarif(invocations=[{"executionSuccessful": True, "toolExecutionNotifications": [{"level": "error"}]}]),
         sarif({"ruleId": "x", "message": {"text": "no place"}}),
         sarif(result("x", "file:///etc/hosts")),
+        sarif(result("x", "../up")),
     ],
 )  # fmt: skip
 def test_a_report_that_is_broken_or_says_it_failed_is_not_clean(tmp_path: Path, report: bytes) -> None:
@@ -149,7 +159,7 @@ def test_two_tools_on_one_secret_are_one_finding(tmp_path: Path) -> None:
         json.dumps({"scan": {"state": "complete"}, "findings": [leak("a", 1, "v")]}).encode(),
         tmp_path,
     )
-    second = reports.read(tool("ferret-scan"), "secrets", sarif(result("TOKEN", "a", 1)), tmp_path)
+    second = reports.read(tool("ferret-scan"), "secrets", ferret("secrets:TOKEN", "a"), tmp_path)
     reports.mark(both := first + second, tmp_path)
     merged = reports.merge(both)
     assert len(merged) == 1 and merged[0].tools == {"betterleaks", "ferret-scan"}
@@ -268,10 +278,23 @@ def test_black_beats_an_accepted_entry_and_red_waits_for_one() -> None:
     ("name", "text"),
     [
         ("security", "use: {code: [opengrep]}"),
-        ("security", "use: {code: [rm], secrets: [], dependencies: [], workflows: []}"),
-        ("security", "use: {code: [zizmor], secrets: [], dependencies: [], workflows: []}"),
-        ("security", "use: {code: [], secrets: [], dependencies: [], workflows: []}\nblok: {}"),
-        ("security", "use: {code: [], secrets: [], dependencies: [], workflows: []}\nblock: {new: hihg}"),
+        (
+            "security",
+            "use: {code: [rm], secrets: [], dependencies: [], workflows: [], terms: [], personal-data: [], metadata: []}\npublish: {public: [secrets], customers: [secrets], internal: [secrets]}",
+        ),
+        (
+            "security",
+            "use: {code: [zizmor], secrets: [], dependencies: [], workflows: [], terms: [], personal-data: [], metadata: []}\npublish: {public: [secrets], customers: [secrets], internal: [secrets]}",
+        ),
+        (
+            "security",
+            "use: {code: [], secrets: [], dependencies: [], workflows: [], terms: [], personal-data: [], metadata: []}\npublish: {public: [secrets], customers: [secrets], internal: [secrets]}\nblok: {}",
+        ),
+        (
+            "security",
+            "use: {code: [], secrets: [], dependencies: [], workflows: [], terms: [], personal-data: [], metadata: []}\npublish: {public: [secrets], customers: [secrets], internal: [secrets]}\nblock: {new: hihg}",
+        ),
+        ("lists", "terms: {unlisted: red}"),
         ("lists", "tool: {black: [x]}"),
         ("lists", "tools: {blak: [x]}"),
         ("lists", "tools: {red: [x], accepted: [{entry: x, until: 2027-01-01}]}"),

@@ -13,7 +13,7 @@
 | Security finding | `findings/` | `FIND-` | its scan target (`Target`) |
 
 What each needs and when it closes: `Rules-of-Rules.md`, the module's part
-(SEC-L1 to SEC-L3, `rr-SEC-001` to `rr-SEC-008`). The settings are
+(SEC-L1 to SEC-L3, `rr-SEC-001` to `rr-SEC-009`). The settings are
 `security/security.yaml` and `security/lists.yaml` in the criterion.
 
 ## 4. Slash-command entry points
@@ -22,6 +22,8 @@ What each needs and when it closes: `Rules-of-Rules.md`, the module's part
   install the tools.
 - `/security-scan [<path>] [--changed]` — have the chosen tools check the
   project, and record what they find.
+- `/security-publish-check <path> [public|customers|internal]` — have the
+  chosen tools check the exact files about to be published.
 - `/security-triage <FIND-id>` — record a person's decision on a finding.
 
 Each uses `catalyst security …`, the module's program. The first time on a
@@ -38,7 +40,8 @@ When the user enters `/security-setup [<path>]`:
 1. Run `catalyst security tools` and show which tools each check would use.
    Change `security/security.yaml` only as the user decides, and record the
    change in the journal (`catalyst journal append --command /security-setup
-   --file security/security.yaml --intent "<why>"`).
+   --action update --artifact security/security.yaml --tier chore --file
+   .criterion/security/security.yaml --intent "<why>"`).
 2. Run `catalyst security setup`. It prints every download, and exits `3`:
    show it, and run it again with `--yes` once they agree.
 3. Record what is scanned, when no `SCAN-` covers it yet. Ask who receives it
@@ -66,6 +69,26 @@ When the user enters `/security-scan [<path>] [--changed]`:
    with `--record --as <signer>` (and `--target <SCAN-id>` when there are
    several). It also closes what a complete scan no longer reports.
 5. Propose fixes, each as work of the module that governs the project.
+
+When the user enters `/security-publish-check <path> [public|customers|internal]`:
+
+1. Find what is really published: the built package, site, document or
+   release files, never the project itself. Ask who receives it when no
+   `SCAN-` says so, and where it goes.
+2. Run `catalyst security publish-check <path> --audience <audience> [--to
+   <host>] [--target <SCAN-id>]`. A target keeps decisions from one version to
+   the next.
+3. Report what blocks, then what no tool could read. Never repeat a listed
+   term, a person's data or a secret: name its place and kind.
+4. Propose for each result: remove it from the source and build again; for an
+   address or name published on purpose, an entry under `contacts`; for a red
+   term, a decision under `accepted`; else `/security-triage`, after the same
+   check with `--record`. Every change to the lists is the user's decision,
+   and is recorded in the journal as in `/security-setup`.
+5. Once it exits `0`, publish those same bytes, with the user's explicit yes
+   (L3). A new build is checked again. For a first publication to the public,
+   say that a person should look at it too: the tools know patterns and listed
+   terms, not every secret.
 
 When the user enters `/security-triage <FIND-id>`:
 

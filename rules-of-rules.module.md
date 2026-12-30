@@ -64,7 +64,15 @@ What is on a black list is never used: the entry itself must change. What is
 on a red list needs a decision under `accepted`, with its reason and its end.
 An agent may propose an entry; it never removes one, nor lets one through.
 
-## 8. `rr-SEC-008` The Security Officer answers for it
+## 8. `rr-SEC-008` What is published is checked as it leaves
+
+A publication is checked in its final form, for the people who receive it,
+and the bytes that were checked are the bytes that are published. A file no
+tool can read makes the check incomplete, unless the settings name its kind
+(`publish.not_read`). The list of terms is itself confidential: it stays in
+the criterion, and a term is only ever named by its number.
+
+## 9. `rr-SEC-009` The Security Officer answers for it
 
 The `Security Officer`, the role this module declares, accepts risks and
 changes the tools and the lists. Anyone may scan and read the findings. The

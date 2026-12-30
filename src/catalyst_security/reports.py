@@ -15,6 +15,14 @@ from typing import Any
 from . import SecurityError, clean
 from .definitions import SEVERITIES, Tool
 
+TITLES = {
+    "secrets": "Possible secret ({})",
+    "personal-data": "Possible personal data ({})",
+    "metadata": "Hidden metadata ({})",
+    "terms": "Listed term ({})",
+}
+"""How a finding is named where the tool's own words could quote what it found."""
+
 
 @dataclass
 class Finding:
@@ -72,7 +80,25 @@ def betterleaks(report: dict[str, Any]) -> dict[str, Any]:
     return {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "betterleaks"}}, "results": results}]}
 
 
-CONVERTERS = {"betterleaks": betterleaks}
+def ferret(report: dict[str, Any]) -> dict[str, Any]:
+    """A Ferret Scan report as SARIF. Its own SARIF has no place for the kind of check that found something."""
+    results = []
+    for f in report["results"]:
+        where = {"artifactLocation": {"uri": f["filename"]}, "region": {"startLine": f["line_number"]}}
+        kind = f"{f['validator'].lower()}:{f['type']}"
+        shown = "" if f["text"] == "[HIDDEN]" else f["text"]
+        results.append(
+            {
+                "ruleId": kind,
+                "message": {"text": kind},
+                "locations": [{"physicalLocation": where}],
+                "properties": {"confidence": f["confidence_level"], "value": shown},
+            }
+        )
+    return {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "ferret-scan"}}, "results": results}]}
+
+
+CONVERTERS = {"betterleaks": betterleaks, "ferret": ferret}
 """How a report that is not SARIF becomes one."""
 
 
@@ -126,7 +152,9 @@ def _path(uri: str, target: Path) -> str:
     if re.match(r"/[A-Za-z]:", raw):  # file:///C:/…
         raw = raw[1:]
     path = Path(raw)
-    if not path.is_absolute():
+    if not path.is_absolute() and not raw.startswith("/"):  # on Windows a path without a drive is not absolute
+        if ".." in path.parts:
+            raise SecurityError("its report names a file outside what it was given")
         return path.as_posix().removeprefix("./")
     for base in (target, target.resolve()):
         if path.is_relative_to(base):
@@ -185,7 +213,9 @@ def read(tool: Tool, check: str, report: bytes, target: Path) -> list[Finding]:
                 continue
             extra = result.get("properties") or {}
             # a secret scanner's own words may quote the secret: the rule's name says enough
-            title = f"Possible secret ({rule_id})" if check == "secrets" else clean(text, 160) or rule_id
+            title = TITLES[check].format(rule_id) if check in TITLES else clean(text, 160) or rule_id
+            if rule_id.startswith("intellectual_property:"):
+                title = "Notice of rights or confidentiality"
             commit = str(extra.get("commit") or "")
             value = str(extra.get("value") or "")
             out.append(Finding(check, {rule_id: severity}, path, title, {tool.name}, line, commit=commit, value=value))
@@ -208,10 +238,31 @@ def mark(findings: list[Finding], target: Path) -> None:
             seen[where] += 1
             f.past.add(_mark(*where, seen[where]))
             continue
-        line = _text_of(target, f.path, f.line) if f.check != "secrets" else ""
+        line = _text_of(target, f.path, f.line) if f.check not in TITLES else ""
         where = (f.check, f.path, rule, line)
         seen[where] += 1
         f.marks.add(_mark(*where, seen[where]))
+
+
+def published(findings: list[Finding], single: str, label: str) -> list[Finding]:
+    """The findings of a publication, one for one thing in one file, each with its marks. `single` is the name of a
+    publication that is one file: its next version has another name and is still the same publication."""
+    out: dict[tuple[str, ...], Finding] = {}
+    for f in findings:
+        rule = next(iter(f.rules))
+        apart = "" if f.check in ("terms", "metadata") else f.value or str(f.line)
+        key = (f.check, f.path, rule, apart)
+        if key in out:
+            out[key].tools |= f.tools
+        else:
+            out[key] = f
+    seen: Counter[tuple[str, ...]] = Counter()
+    for f in out.values():
+        path = f.path.removeprefix(single) if single else f.path
+        where = (label, f.check, path, next(iter(f.rules)))
+        seen[where] += 1
+        f.marks = {f"p:{_mark(*where, seen[where])}"}
+    return list(out.values())
 
 
 def merge(findings: list[Finding]) -> list[Finding]:

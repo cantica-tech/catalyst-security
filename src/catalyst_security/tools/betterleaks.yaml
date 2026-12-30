@@ -1,9 +1,9 @@
 # Betterleaks: known shapes of passwords, keys and tokens, in the files and in the whole git history.
 tool: betterleaks
-summary: passwords, keys and tokens in the files and in the git history
+summary: passwords, keys and tokens in the files and in the git history; listed terms in a publication
 home: https://github.com/betterleaks/betterleaks
 licence: MIT
-checks: [secrets]
+checks: [secrets, terms]
 version: 2.0.3
 assets:
   darwin-amd64:
@@ -27,7 +27,10 @@ assets:
     sha256: 16a54819cfa171e42f71ff2814ae88c4bd6d29761b53d2c62b0d0b50f059b2f6
     member: betterleaks.exe
 # {key} is random and thrown away after the scan: it tells two copies of one secret apart from two secrets.
-run: ["{tool}", auto, "{target}", --redact=100, --no-allow-signatures, "--hmac-key={key}", --silent, -o, "{report}"]
+# {terms} is a configuration made from the project's own list of terms, in the scan's private folder.
+run:
+  secrets: ["{tool}", auto, "{target}", --redact=100, --no-allow-signatures, "--hmac-key={key}", --silent, -o, "{report}"]
+  terms: ["{tool}", auto, "{target}", --config, "{terms}", --redact=100, --no-allow-signatures, --silent, -o, "{report}"]
 history: ["{tool}", git, "{repo}", --redact=100, --no-allow-signatures, "--hmac-key={key}", --silent, -o, "{report}"]
 exit: {0: done, 1: done}
 report: {format: betterleaks, from: file, name: report.json}

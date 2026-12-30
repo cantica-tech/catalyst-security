@@ -7,11 +7,19 @@
 #     accepted:
 #       - { entry: "ferret-scan", reason: "tried on a copy first", until: 2027-03-31 }
 #
-# This version applies `tools`. It reads the other lists too, and a scan says it is incomplete while one of them has an
-# entry it cannot check yet, rather than calling the project clean.
+# This version applies `tools`, `terms` and `destinations`. It reads the others too, and a scan says it is incomplete
+# while one of them has an entry, rather than calling the project clean.
 tools: {}
 models: {}
 packages: {}
 licences: {}
+
+# Looked for in every publication, whatever their case: names of customers, of products not announced yet. This list is
+# itself confidential: it stays in the criterion, and no message ever prints a term, only its number here.
 terms: {}
+
+# Where a publication may go: the host of `catalyst security publish-check --to <host>`.
 destinations: {}
+
+# Addresses, numbers and names this project publishes on purpose. They are not reported as personal data.
+contacts: ["*@example.com", "*@example.org", "git@github.com"]

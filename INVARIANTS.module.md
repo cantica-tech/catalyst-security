@@ -24,11 +24,12 @@ The laws the `security` module adds to catalyst's ten (the kernel's
 | Invariant | Law | Enforced by |
 |---|---|---|
 | INV-SEC-1 the project's settings choose among the module's tools, and never hold a command | SEC-L1 | `catalyst security`: the definitions are in its program; an unknown name or key stops it |
-| INV-SEC-2 black wins over every decision; red waits for one | SEC-L2 | `catalyst security`: the tools list before a tool runs; the other lists make a scan incomplete until this module checks them |
+| INV-SEC-2 black wins over every decision; red waits for one | SEC-L2 | `catalyst security`: the tools list before a tool runs; the other lists make a scan incomplete until this module checks them; `terms` and `destinations` in `publish-check` |
 | INV-SEC-3 an exit code a definition does not list, a missing report, a missing tool or an old vulnerability list is an incomplete scan | SEC-L1 | `catalyst security scan` (exit `1`) |
 | INV-SEC-4 a tool is the file its definition pins | SEC-L1 | `catalyst security`: its SHA-256, at installation and before each scan |
 | INV-SEC-5 an accepted finding has its end date and its reason | SEC-L2 | the `Accepted` guard (`section_written: Decision`, `holds`), `catalyst security triage` |
 | INV-SEC-6 a decision covers the advisories it was made on, and no later one | SEC-L2 | `catalyst security scan`: a new advisory reopens the finding |
 | INV-SEC-7 a finding past its date is overdue | L1 | `due: Due`: `catalyst inbox`, `catalyst check` |
 | INV-SEC-8 no secret's value is kept, not even hashed | SEC-L3 | `catalyst security`: the tools hide it, the record holds its rule and place |
-| INV-SEC-9 beside any module, naming none | L9 | `catalyst module audit`, in this module's CI |
+| INV-SEC-9 a listed term, a person's data or a secret found in a publication is never shown | SEC-L3 | `catalyst security publish-check`: its kind and place only |
+| INV-SEC-10 beside any module, naming none | L9 | `catalyst module audit`, in this module's CI |

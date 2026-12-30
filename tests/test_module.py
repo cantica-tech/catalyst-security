@@ -36,9 +36,10 @@ def test_every_check_has_a_tool_and_every_tool_is_pinned() -> None:
 def test_the_project_cannot_hide_a_finding_from_a_tool() -> None:
     """Each tool is told to ignore the project's own ignore comments and configuration."""
     tools = definitions.load()
-    assert "--disable-nosem" in tools["opengrep"].run and "--x-ignore-semgrepignore-files" in tools["opengrep"].run
-    assert "--no-allow-signatures" in tools["betterleaks"].run and "--no-config" in tools["zizmor"].run
-    assert "{empty}" in tools["osv-scanner"].run
+    assert {"--disable-nosem", "--x-ignore-semgrepignore-files"} <= set(tools["opengrep"].run["code"])
+    assert all("--no-allow-signatures" in c for c in tools["betterleaks"].run.values())
+    assert "--no-config" in tools["zizmor"].run["workflows"]
+    assert "{empty}" in tools["osv-scanner"].run["dependencies"]
 
 
 @pytest.mark.parametrize(

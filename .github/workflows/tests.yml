@@ -12,7 +12,6 @@ permissions:
 
 env:
   UV_VERSION: "0.11.26"
-  PYTEST: "--with pyyaml==6.0.5 pytest@9.2.0 -q"
 
 jobs:
   unit:
@@ -26,13 +25,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.13"
       - name: The program matches its sources
         run: python3 scripts/build_program.py --check
       - name: Its judgement
         shell: bash
         run: |
           python3 -m pip install --quiet "uv==${UV_VERSION}"
-          uvx --python 3.13 $PYTEST tests/test_module.py tests/test_scan.py
+          uvx --python 3.13 --with pyyaml==6.0.5 pytest@9.2.0 -q tests/test_module.py tests/test_scan.py tests/test_publish.py
 
   tools:
     runs-on: ubuntu-latest
@@ -41,6 +43,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.13"
       - name: Install every tool, and the one vulnerability list the samples need
         run: |
           python3 -m pip install --quiet "uv==${UV_VERSION}"
@@ -48,7 +53,7 @@ jobs:
       - name: Each tool on a bad and a good sample
         run: |
           CATALYST_SECURITY_HOME="$RUNNER_TEMP/home" CATALYST_SECURITY_REQUIRE=1 \
-            uvx --python 3.13 $PYTEST tests/test_tools.py
+            uvx --python 3.13 --with pyyaml==6.0.5 pytest@9.2.0 -q tests/test_tools.py
       - name: Fetch the latest released kernel
         id: kernel
         env:
@@ -71,4 +76,4 @@ jobs:
         run: |
           CATALYST_SECURITY_HOME="$RUNNER_TEMP/home" CATALYST_SECURITY_REQUIRE=1 \
             CATALYST_PYZ="$RUNNER_TEMP/catalyst.pyz" CATALYST_KERNEL="$RUNNER_TEMP/kernel" \
-            uvx --python 3.13 $PYTEST tests/test_install.py
+            uvx --python 3.13 --with pyyaml==6.0.5 pytest@9.2.0 -q tests/test_install.py tests/test_publish.py

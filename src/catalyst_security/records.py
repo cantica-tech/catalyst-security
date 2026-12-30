@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
@@ -80,6 +81,11 @@ class Record:
     until: date | None
     fields: dict[str, str] = field(default_factory=dict)  # as written
 
+    @property
+    def published(self) -> bool:
+        """Whether it was found in a publication, not in the project's files."""
+        return any(m.startswith("p:") for m in self.marks)
+
     def decided(self, today: date) -> bool:
         """Whether a person's decision covers it today: a false positive, or a risk accepted and not yet ended."""
         return self.status == "False positive" or (
@@ -97,7 +103,7 @@ def load() -> list[Record]:
                 id=r["id"],
                 title=r.get("title", ""),
                 status=r.get("Status", "").strip().strip("`"),
-                check=r.get("Check", "").strip().lower(),
+                check=r.get("Check", "").strip().lower().replace(" ", "-"),
                 severity=r.get("Severity", "").strip().lower(),
                 rules=_words(r.get("Rule", "")),
                 place=r.get("Place", ""),
@@ -143,9 +149,15 @@ def _same(f: Finding, r: Record, history_read: bool) -> bool:
 
 
 def compare(
-    found: list[Finding], records: list[Record], settings: Settings, history_read: bool, today: date
+    found: list[Finding],
+    records: list[Record],
+    settings: Settings,
+    history_read: bool,
+    today: date,
+    stops: Callable[[Finding], bool] | None = None,
 ) -> list[Match]:
-    """Each finding with its record, one to one, and whether it blocks."""
+    """Each finding with its record, one to one, and whether it blocks. For a publication `stops` says so: there, a
+    finding that is only recorded still blocks, because it would leave now."""
     free = sorted(records, key=lambda r: r.status == "Fixed")  # a live record before one already closed as fixed
     out = []
     # those with a history mark choose first: it is the surer one
@@ -159,6 +171,8 @@ def compare(
             match.fresh = {k: v for k, v in f.rules.items() if k not in known} if f.package else {}
         if record and record.decided(today) and not match.fresh:
             match.blocks = False
+        elif stops:
+            match.blocks = stops(f)
         elif f.check == "secrets" and settings.secrets == "always":
             match.blocks = True
         elif record and record.status == "Open" and not match.fresh:
@@ -208,7 +222,12 @@ def record(match: Match, target: str, settings: Settings, today: date, user: str
         "Fingerprint": _fingerprint(f),
     }
     if r is None:
-        values = {"Target": target, "Check": f.check.capitalize(), **common, "First seen": today.isoformat()}
+        values = {
+            "Target": target,
+            "Check": f.check.replace("-", " ").capitalize(),
+            **common,
+            "First seen": today.isoformat(),
+        }
         values["Due"] = _due(f.severity, settings, today)
         title = clean(f"{f.title} in {f.path}", 110).replace("|", "/").replace("`", "'")
         said = catalyst(

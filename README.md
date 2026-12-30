@@ -14,8 +14,9 @@ open-source, tools check what a project produces. It contains no scanner of its 
 | `catalyst security setup` | Shows every download, then installs the tools once you agree |
 | `catalyst security scan [path] [--changed]` | Checks the project, one path, or what changed since the last commit |
 | `catalyst security scan --record` | Also keeps the findings, and closes those that are gone |
+| `catalyst security publish-check <path>` | Checks the exact files about to be published, for who receives them |
 | `catalyst security findings` | Lists the recorded findings, most severe first |
-| `catalyst security triage <id>` | Records a person's decision: accept until a date, or not a real problem |
+| `catalyst security triage <id> …` | Records a person's decision on one or several: accept until a date, or not a real problem |
 | `catalyst security tools` | Shows the tools of each check, and whether each works here |
 | `catalyst security lists` | Shows the red and black lists |
 
@@ -27,12 +28,32 @@ Exit codes: `0` complete, nothing blocks; `1` something was not checked; `2` fin
 | Secrets | [Betterleaks](https://github.com/betterleaks/betterleaks) | The files and the whole git history |
 | Dependencies | [OSV-Scanner](https://github.com/google/osv-scanner) | Lock files |
 | Workflows | [zizmor](https://github.com/zizmorcore/zizmor) | GitHub Actions |
+| Personal data, hidden metadata | [Ferret Scan](https://github.com/awslabs/ferret-scan) | What is published |
+| Listed terms, secrets | Betterleaks | What is published |
 
-[Ferret Scan](https://github.com/awslabs/ferret-scan) can also check secrets, instead of Betterleaks or beside it.
+Ferret Scan can also check secrets, instead of Betterleaks or beside it.
 
-**Not there yet:** checking what is published (personal data, customer data, trade secrets, metadata), container images,
-AI models, a pull-request gate and a daily scan. Of the red and black lists, only `tools` is applied; a scan says it is
-incomplete while another list has an entry.
+**Not there yet:** container images, AI models, a pull-request gate and a daily scan. The red and black lists of models,
+packages and licences are not applied either; a scan says it is incomplete while one of them has an entry.
+
+## Before you publish
+
+```sh
+catalyst security publish-check dist/app-1.0.whl --audience public --to pypi.org
+```
+
+It takes the built files, not the project: metadata and generated pages exist only there. It opens every archive, reads
+Word, Excel, PowerPoint and PDF documents, and looks for:
+
+- **secrets**, which stop a publication for everyone;
+- **listed terms**: customer names, unreleased products. The list stays in the criterion, and a message gives a term's
+  number, never the term;
+- **personal data**, except the public contacts you list;
+- **hidden metadata**: the author's name or a photograph's location. Program names are listed and stop nothing.
+
+What stops it depends on who receives it (`public`, `customers` or `internal`), as `publish` says in `security.yaml`. A
+file no tool can read, such as a compiled program, makes the check incomplete. It prints a checksum: publish those bytes,
+not a new build. It cannot recognize a trade secret nobody has listed, nor read what a picture shows.
 
 ## One interface for every tool
 
@@ -44,6 +65,9 @@ use:
   secrets: [betterleaks]        # or [ferret-scan], or both
   dependencies: [osv-scanner]
   workflows: [zizmor]
+  terms: [betterleaks]
+  personal-data: [ferret-scan]
+  metadata: [ferret-scan]
 block: { new: high, secrets: always }
 due: { critical: 7, high: 30, medium: 90 }
 ```
@@ -65,6 +89,8 @@ is needed only when its report is not SARIF: a converter in `reports.py`.
   are downloaded whole.
 - **Findings stay private.** They are kept in the criterion; a build log shows counts only, and a secret's value is
   never kept.
+- **A decision covers what it was made on.** One limit: in a publication, another address or number put in the same file
+  in the place of one called false is not seen as new, because no value is kept, not even hashed.
 - **The project cannot hide a finding by itself.** Ignore comments and ignore files are switched off. One exception:
   zizmor has no way to refuse a `# zizmor: ignore` comment.
 - **Tools are pinned by checksum**, checked when installed and before every scan, and only a person accepts a risk.

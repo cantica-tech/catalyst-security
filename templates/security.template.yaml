@@ -7,6 +7,10 @@ use:
   secrets: [betterleaks]
   dependencies: [osv-scanner]
   workflows: [zizmor]
+  # What is about to be published (`catalyst security publish-check`), with `secrets` above.
+  terms: [betterleaks]
+  personal-data: [ferret-scan]
+  metadata: [ferret-scan]
 
 # What makes a scan exit 2. `new`: a finding with no decision yet, at this severity or worse (critical, high, medium,
 # low, or never). `secrets`: `always`, recorded or not, until a person has decided on it; or `new`, like the others.
@@ -19,3 +23,12 @@ due:
   critical: 7
   high: 30
   medium: 90
+
+# What stops a publication, by who receives it: findings of these checks that are critical or high. A black-listed term
+# stops every one. `not_read`: files a publication may have although no tool can read them; any other one it cannot read
+# makes the check incomplete.
+publish:
+  public: [secrets, terms, personal-data, metadata]
+  customers: [secrets, terms]
+  internal: [secrets]
+  not_read: ["*.ttf", "*.otf", "*.woff", "*.woff2", "*.eot"]

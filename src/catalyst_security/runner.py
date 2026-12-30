@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import SecurityError, clean, store
-from .definitions import Tool
+from .definitions import PUBLISH_CHECKS, Tool
 
 
 @dataclass(frozen=True)
@@ -78,9 +78,18 @@ def environment(tool: Tool, own: Path, values: dict[str, str]) -> dict[str, str]
     return env | {k: v.format(**values) for k, v in tool.env.items()}
 
 
-def run(tool: Tool, command: list[str], target: Path, repo: Path, own: Path, key: str, walls: Cage) -> Ran:
+def run(
+    tool: Tool,
+    command: list[str],
+    target: Path,
+    repo: Path,
+    own: Path,
+    key: str,
+    walls: Cage,
+    terms: Path | None = None,
+) -> Ran:
     """Run `command` of `tool` in `own`, its private folder, and return its report. An exit code its definition does
-    not list, a missing report or a timeout is `failed`, never clean."""
+    not list, a missing report or a timeout is `failed`, never clean. `terms` is the listed terms' configuration."""
     scratch = own / "scratch"
     scratch.mkdir(parents=True)
     empty = own / "empty"
@@ -96,6 +105,7 @@ def run(tool: Tool, command: list[str], target: Path, repo: Path, own: Path, key
         "empty": str(empty),
         "scratch": str(scratch),
         "key": key,
+        "terms": str(terms or ""),
     }
     try:
         done = subprocess.run(
@@ -114,8 +124,8 @@ def run(tool: Tool, command: list[str], target: Path, repo: Path, own: Path, key
     outcome = tool.exit.get(done.returncode)
     if outcome is None:
         last = done.stderr.decode("utf-8", "replace").strip().splitlines()
-        # what a secret scanner says of a failure may quote what it was reading
-        said = f": {clean(last[-1])}" if last and "secrets" not in tool.checks else ""
+        # what such a tool says of a failure may quote what it was reading
+        said = f": {clean(last[-1])}" if last and not set(tool.checks) & set(PUBLISH_CHECKS) else ""
         return Ran("failed", why=f"it stopped with exit code {done.returncode}{said}")
     if outcome == "nothing":
         return Ran("nothing")

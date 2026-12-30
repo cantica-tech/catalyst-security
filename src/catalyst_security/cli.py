@@ -16,10 +16,11 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
+from fnmatch import fnmatchcase
 from pathlib import Path
 
-from . import SecurityError, clean, definitions, records, reports, runner, settings, snapshot, store
-from .definitions import CHECKS, SEVERITIES, Tool
+from . import SecurityError, clean, definitions, publication, records, reports, runner, settings, snapshot, store
+from .definitions import CHECKS, PUBLISH_CHECKS, SCAN_CHECKS, SEVERITIES, Tool
 
 OK, INCOMPLETE, BLOCKED, ASK = 0, 1, 2, 3
 """The exit codes."""
@@ -146,13 +147,14 @@ class Scan:
     found: list[reports.Finding] = field(default_factory=list)
     done: dict[str, list[str]] = field(default_factory=dict)  # check -> what each tool did
     incomplete: list[str] = field(default_factory=list)
+    unread: list[str] = field(default_factory=list)  # files, by name: a build log shows how many
     unfinished: set[str] = field(default_factory=set)  # checks whose recorded findings cannot be closed
     notes: list[str] = field(default_factory=list)
     history: bool = False  # whether the git history was read
 
 
 def _jobs(
-    use: dict[str, list[str]], tools: dict[str, Tool], scan: Scan, snap: snapshot.Snapshot
+    use: dict[str, list[str]], tools: dict[str, Tool], scan: Scan, files: list[str], checks: tuple[str, ...]
 ) -> list[tuple[str, Tool]]:
     """The tools that can run, by check. One that cannot makes the scan incomplete."""
     refused = settings.load_lists()
@@ -160,7 +162,7 @@ def _jobs(
         if name not in settings.APPLIED and part.used:
             scan.incomplete.append(f"the {name} list has entries this version cannot check")
     out = []
-    for check in CHECKS:
+    for check in checks:
         if not use[check]:
             scan.done[check] = ["off: no tool chosen"]
         for name in use[check]:
@@ -168,7 +170,7 @@ def _jobs(
             verdict, why = refused["tools"].verdict(name, date.today())
             wrong = why if verdict != "allow" else store.problem(tool)
             if not wrong and tool.data:
-                old = store.stale_lists(tool.data, store.needed_lists(tool.data, snap.files))
+                old = store.stale_lists(tool.data, store.needed_lists(tool.data, files))
                 if old:
                     wrong = f"its list for {', '.join(old)} is missing or too old: `catalyst security scan --refresh`"
             if wrong:
@@ -191,53 +193,202 @@ def _run(root: Path, args: argparse.Namespace, base: Path) -> Scan:
     if not snap.files and not snap.unread:
         scan.notes.append("there are no files to scan")
     for name in snap.unread:
-        scan.incomplete.append(f"{clean(name)} could not be read")
+        scan.unread.append(f"{clean(name)}: it could not be read")
         scan.unfinished |= set(CHECKS)
     if args.refresh:
         for data in (t.data for t in chosen(chosen_settings.use, tools) if t.data):
             for name in store.stale_lists(data, store.needed_lists(data, snap.files)):
                 store.refresh(data, name)
-    jobs = _jobs(chosen_settings.use, tools, scan, snap)
-    walls = runner.cage(runner.private(base / "probe"))
-    if not walls.how:
-        scan.notes.append("this system cannot cut a tool off from the network: each one was only told to stay offline")
+    jobs = _jobs(chosen_settings.use, tools, scan, snap.files, SCAN_CHECKS)
     whole = args.path == "." and not args.changed
-    runs = [(check, tool, tool.run, "files") for check, tool in jobs]
+    runs = [Run(check, tool, tool.run[check], "files", copy) for check, tool in jobs]
     for check, tool in jobs:
-        if whole and tool.history:
+        if whole and tool.history and check == "secrets":
             if why := snapshot.history_problem(root):
                 scan.incomplete.append(f"{check}, {tool.name}: the git history was not read: {why}")
                 scan.unfinished.add(check)
             else:
-                runs.append((check, tool, tool.history, "git history"))
+                runs.append(Run(check, tool, tool.history, "git history", copy))
+    for run, found in _execute(runs, scan, base, root):
+        scan.found += found
+        scan.history |= run.what != "files"
+    reports.mark(scan.found, copy)
+    scan.found = reports.merge(scan.found)
+    return scan
+
+
+@dataclass(frozen=True)
+class Run:
+    """One tool to run for one check, on one folder."""
+
+    check: str
+    tool: Tool
+    command: list[str]
+    what: str  # what it reads, for a person
+    target: Path
+
+
+def _walls(scan: Scan, base: Path) -> runner.Cage:
+    """How tools are kept from the network here; said when they cannot be."""
+    walls = runner.cage(runner.private(base / "probe"))
+    if not walls.how:
+        scan.notes.append("this system cannot cut a tool off from the network: each one was only told to stay offline")
+    return walls
+
+
+def _execute(
+    runs: list[Run], scan: Scan, base: Path, root: Path, terms: Path | None = None
+) -> list[tuple[Run, list[reports.Finding]]]:
+    """Run every tool, a few at a time, and read what each one says. What goes wrong is on the scan's list."""
+    walls = _walls(scan, base)
     key = randomness.token_hex(16)
 
     def one(n: int) -> runner.Ran:
         """Run one job in its own private folder."""
-        _check, tool, command, _what = runs[n]
-        return runner.run(tool, command, copy, root, runner.private(base / f"run-{n}"), key, walls)
+        r = runs[n]
+        return runner.run(r.tool, r.command, r.target, root, runner.private(base / f"run-{n}"), key, walls, terms)
 
     with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
         results = list(pool.map(one, range(len(runs))))
-    for (check, tool, _command, what), ran in zip(runs, results, strict=True):
+    out = []
+    for r, ran in zip(runs, results, strict=True):
         why = ran.why
         if ran.outcome == "done":
             try:
-                found = reports.read(tool, check, ran.report, copy)
-                scan.found += found
-                scan.done.setdefault(check, []).append(f"{tool.name} read the {what}: {len(found)} found")
-                scan.history |= what != "files"
+                found = reports.read(r.tool, r.check, ran.report, r.target)
+                scan.done.setdefault(r.check, []).append(f"{r.tool.name} read the {r.what}: {len(found)} found")
+                out.append((r, found))
                 continue
             except SecurityError as exc:
                 why = str(exc)
         elif ran.outcome == "nothing":
-            scan.done.setdefault(check, []).append(f"{tool.name}: nothing here it can check")
+            scan.done.setdefault(r.check, []).append(f"{r.tool.name}: nothing here it can check")
             continue
-        scan.incomplete.append(f"{check}, {tool.name}, {what}: {why}")
-        scan.unfinished.add(check)
-    reports.mark(scan.found, copy)
-    scan.found = reports.merge(scan.found)
-    return scan
+        scan.incomplete.append(f"{r.check}, {r.tool.name}, {r.what}: {why}")
+        scan.unfinished.add(r.check)
+    return out
+
+
+# --- publish-check --------------------------------------------------------------
+def _published(source: Path, base: Path, label: str, rules: settings.Settings) -> tuple[Scan, publication.Publication]:
+    """Copy what is about to be published, open it, and have the tools read every part of it."""
+    tools, scan, lists = definitions.load(), Scan(), settings.load_lists()
+    pub = publication.take(source, base)
+    if not pub.count:
+        scan.incomplete.append("there is no file there to publish")
+    jobs = _jobs(rules.use, tools, scan, pub.names, PUBLISH_CHECKS)
+    root = project()
+    reader = next((t for _check, t in jobs if t.text), None)
+    if reader and reader.text:
+        walls = _walls(Scan(), runner.private(base / "text-walls"))
+        ran = runner.run(reader, reader.text, pub.files, root, runner.private(base / "text-run"), "", walls)
+        if ran.outcome != "done":
+            scan.incomplete.append(f"the text of documents, {reader.name}: {ran.why}")
+        publication.add_text(pub, ran.report, rules.not_read)
+    else:
+        scan.incomplete.append("no tool that can run here gives the text of documents")
+    terms = lists["terms"]
+    looked_for = None
+    if terms.black or terms.red:
+        looked_for = base / "terms.toml"
+        looked_for.write_text(publication.terms_config(terms), encoding="utf-8")
+    runs = []
+    for check, tool in jobs:
+        if check == "terms" and not looked_for:
+            scan.done[check] = ["the terms list is empty: nothing was looked for"]
+            continue
+        runs.append(Run(check, tool, tool.run[check], "files", pub.files))
+        if not tool.text:  # it cannot open a document: it reads the text another tool took out of it
+            runs.append(Run(check, tool, tool.run[check], "documents' text and file names", pub.text))
+    contacts = settings.load_contacts()
+    today = date.today()
+    known = 0
+    for _run_done, found in _execute(runs, scan, base, root, looked_for):
+        for f in found:
+            f.path = pub.shown(f.path)
+            rule = next(iter(f.rules))
+            if f.check == "terms":
+                colour, _dash, n = rule.partition("-")
+                if colour == "red" and terms.verdict_of(terms.red[int(n) - 1], today):
+                    known += 1
+                    continue
+                f.rules = {rule: "critical" if colour == "black" else "high"}
+                f.title = f"A {colour}-listed term (no. {n} of the {colour} terms)"
+            if f.check == "personal-data" and any(fnmatchcase(f.value.lower(), c.lower()) for c in contacts):
+                known += 1
+                continue
+            scan.found.append(f)
+    if known:
+        scan.notes.append(
+            f"{known} result{'s' * (known > 1)} left out: public contacts, and red terms a person let through"
+        )
+    scan.notes += pub.notes
+    scan.unread = [f"{clean(name)}: {why}" for name, why in pub.unread.items()]
+    if pub.unread:
+        scan.unfinished |= set(PUBLISH_CHECKS)
+    scan.found = reports.published(scan.found, source.name if source.is_file() else "", label)
+    return scan, pub
+
+
+def cmd_publish_check(args: argparse.Namespace) -> int:
+    """Check the exact files about to be published, for who will receive them."""
+    root, today = project(), date.today()
+    rules = settings.load(definitions.load())
+    target = _target(args.target) if args.record or args.target else None
+    audience = args.audience or (target["Audience"].strip().strip("`").lower() if target else "public")
+    if target and args.audience and target["Audience"].strip().strip("`").lower() != audience:
+        raise SecurityError(f"{target['id']} is for {target['Audience']}, not {audience}: change one of them")
+    source = (root / args.path).resolve()
+    if source.is_dir() and root.resolve().is_relative_to(source):
+        raise SecurityError("give the files that are published (a build's output, a package), not the project itself")
+    base = Path(tempfile.mkdtemp(prefix="catalyst-security-"))  # readable by this user only
+    try:
+        scan, pub = _published(source, base, target["id"] if target else args.path, rules)
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+    refused = _destination(args.to, scan, today)
+
+    def stops(f: reports.Finding) -> bool:
+        """What stops a publication for this audience."""
+        if f.check == "secrets" or (f.check == "terms" and f.severity == "critical"):
+            return True
+        return f.check in rules.publish[audience] and f.severity in ("critical", "high")
+
+    known = [r for r in records.load() if r.published]
+    matches = records.compare(scan.found, known, rules, False, today, stops)
+    code = (
+        BLOCKED if refused or any(m.blocks for m in matches) else INCOMPLETE if scan.incomplete or scan.unread else OK
+    )
+    about = {"audience": audience, "files": pub.count, "sha256": pub.digest, "destination": args.to, "refused": refused}
+    if args.json:
+        _print_json(scan, matches, code, {"publication": about})
+    else:
+        print(
+            f"For {audience}: {pub.count} file{'s' * (pub.count != 1)}, {len(pub.names)} with what is inside archives"
+        )
+        print(f"sha256 {pub.digest}\n")
+        _print(scan, matches, args.details or not os.environ.get("CI"), PUBLISH_CHECKS, refused)
+        if code == OK:
+            print(
+                "Publish these bytes, not a new build. The tools know patterns and the terms you listed, nothing else."
+            )
+    if args.record and target:
+        kept = [m for m in matches if m.finding.check != "terms"]  # decided on in the list itself
+        mine = [r for r in known if r.fields.get("Target", "").strip().strip("`") == target["id"]]
+        checked = {c for c in PUBLISH_CHECKS if rules.use[c]} - scan.unfinished
+        _keep(args, target, kept, mine, checked, rules, today)
+    return code
+
+
+def _destination(to: str | None, scan: Scan, today: date) -> str:
+    """Why this may not go there; empty when it may."""
+    places = settings.load_lists()["destinations"]
+    if to is None:
+        if places.used:
+            scan.incomplete.append("the destinations list has entries: say where this goes, with --to <host>")
+        return ""
+    verdict, why = places.verdict(to.lower(), today)
+    return "" if verdict == "allow" else f"{to} is {why}"
 
 
 def _target(given: str | None) -> dict:
@@ -264,34 +415,41 @@ def cmd_scan(args: argparse.Namespace) -> int:
     finally:
         shutil.rmtree(base, ignore_errors=True)
     rules = settings.load(definitions.load())
-    known = records.load()
+    known = [r for r in records.load() if not r.published]
     matches = records.compare(scan.found, known, rules, scan.history, today)
     blocking = [m for m in matches if m.blocks]
-    code = BLOCKED if blocking else INCOMPLETE if scan.incomplete else OK
+    code = BLOCKED if blocking else INCOMPLETE if scan.incomplete or scan.unread else OK
     if args.json:
         _print_json(scan, matches, code)
     else:
-        _print(scan, matches, args.details or not os.environ.get("CI"))
+        _print(scan, matches, args.details or not os.environ.get("CI"), SCAN_CHECKS)
     if target:
-        _keep(args, target, scan, matches, known, rules, today)
+        whole = args.path == "." and not args.changed
+        checked = {c for c in SCAN_CHECKS if rules.use[c]} - scan.unfinished if whole else set()
+        _keep(args, target, matches, known, checked, rules, today)
     return code
 
 
-def _keep(args, target: dict, scan: Scan, matches: list, known: list, rules: settings.Settings, today: date) -> None:
-    """Record what was found, and close what a complete scan of the whole project no longer reports."""
+def _keep(
+    args: argparse.Namespace,
+    target: dict,
+    matches: list[records.Match],
+    known: list[records.Record],
+    checked: set[str],
+    rules: settings.Settings,
+    today: date,
+) -> None:
+    """Record what was found, and close what is no longer reported by the checks that read everything."""
     out = sys.stderr if args.json else sys.stdout
     written = [i for m in matches if (i := records.record(m, target["id"], rules, today, args.signer))]
     seen = {m.record.id for m in matches if m.record}
-    gone = []
-    if args.path == "." and not args.changed:
-        checked = {c for c in CHECKS if rules.use[c]} - scan.unfinished
-        gone = [r for r in known if r.status in ("Open", "Accepted") and r.id not in seen and r.check in checked]
+    gone = [r for r in known if r.status in ("Open", "Accepted") and r.id not in seen and r.check in checked]
     for r in gone:
         records.close(r, args.signer)
     print(f"\nRecorded: {len(written)} new or changed, {len(gone)} fixed.", file=out)
 
 
-def _print_json(scan: Scan, matches: list[records.Match], code: int) -> None:
+def _print_json(scan: Scan, matches: list[records.Match], code: int, more: dict | None = None) -> None:
     """The scan for another program."""
     findings = [
         {
@@ -312,8 +470,9 @@ def _print_json(scan: Scan, matches: list[records.Match], code: int) -> None:
         json.dumps(
             {
                 "result": result,
-                "complete": not scan.incomplete,
-                "not_checked": scan.incomplete,
+                **(more or {}),
+                "complete": not scan.incomplete and not scan.unread,
+                "not_checked": [*scan.incomplete, *scan.unread],
                 "checks": scan.done,
                 "notes": scan.notes,
                 "findings": findings,
@@ -323,9 +482,9 @@ def _print_json(scan: Scan, matches: list[records.Match], code: int) -> None:
     )
 
 
-def _print(scan: Scan, matches: list[records.Match], details: bool) -> None:
+def _print(scan: Scan, matches: list[records.Match], details: bool, checks: tuple[str, ...], refused: str = "") -> None:
     """The scan for a person. Without `details` (a build log anyone may read), counts only."""
-    for check in CHECKS:
+    for check in checks:
         for line in scan.done.get(check, []):
             print(f"{check}: {line}")
     for note in scan.notes:
@@ -333,23 +492,30 @@ def _print(scan: Scan, matches: list[records.Match], details: bool) -> None:
     if matches:
         print()
     if details:
+        lines: dict[tuple[str, str], int] = {}  # alike in one place: said once
         for m in matches:
             f = m.finding
             about = f"{m.record.id}, {m.state}" if m.record else m.state
-            print(f"{'BLOCKS ' if m.blocks else '       '}{f.severity:<8} {clean(f.title)}")
-            print(f"{'':16}{clean(f.place)}  [{', '.join(sorted(f.tools))}; {about}]")
+            what = f"{'BLOCKS ' if m.blocks else '       '}{f.severity:<8} {clean(f.title)}"
+            where = f"{'':16}{clean(f.place)}  [{', '.join(sorted(f.tools))}; {about}]"
+            lines[what, where] = lines.get((what, where), 0) + 1
+        for (what, where), n in lines.items():
+            print(f"{what}{f' x{n}' if n > 1 else ''}\n{where}")
     elif matches:
         counts = {s: sum(m.finding.severity == s for m in matches) for s in SEVERITIES}
         print(", ".join(f"{n} {s}" for s, n in counts.items() if n) + " (`--details` shows them: not in a public log)")
-    for line in scan.incomplete:
+    if refused:
+        print(f"BLOCKS {clean(refused)}")
+    unread = scan.unread if details else [f"{len(scan.unread)} files could not be read"] * bool(scan.unread)
+    for line in (*scan.incomplete, *unread):
         print(f"NOT CHECKED: {line}")
     blocking = sum(m.blocks for m in matches)
     print()
-    if scan.incomplete:
+    if scan.incomplete or scan.unread:
         print("The scan is incomplete: what is listed as not checked may hide problems.")
     if blocking:
         print(f"{blocking} finding{'s' * (blocking > 1)} block{'s' * (blocking == 1)}.")
-    elif not scan.incomplete:
+    elif not scan.incomplete and not scan.unread and not refused:
         print("Complete. Nothing blocks." if matches else "Complete. Nothing found by the tools chosen.")
 
 
@@ -372,11 +538,12 @@ def cmd_findings(args: argparse.Namespace) -> int:
 
 
 def cmd_triage(args: argparse.Namespace) -> int:
-    """Record a person's decision on one finding; asks until they have made it."""
+    """Record a person's decision on findings; asks until they have made it."""
     today = date.today()
-    row = next((r for r in records.load() if r.id == args.id), None)
-    if row is None:
-        raise SecurityError(f"{clean(args.id)} is not a recorded finding")
+    known = {r.id: r for r in records.load()}
+    if missing := [i for i in args.ids if i not in known]:
+        raise SecurityError(f"{clean(', '.join(missing))}: not a recorded finding")
+    rows = [known[i] for i in dict.fromkeys(args.ids)]
     reason = clean(args.reason or "", 1000)
     if len(reason) < 10:
         raise SecurityError("--reason says why, in a sentence")
@@ -386,20 +553,24 @@ def cmd_triage(args: argparse.Namespace) -> int:
         raise SecurityError("an accepted risk needs its end: --until YYYY-MM-DD, after today")
     if not args.accept and args.until:
         raise SecurityError("--until goes with --accept")
-    if row.status not in ("Open", "Accepted"):
-        raise SecurityError(f"{row.id} is {row.status}: there is nothing to decide")
+    if closed := [r.id for r in rows if r.status not in ("Open", "Accepted")]:
+        raise SecurityError(f"{', '.join(closed)}: already closed, there is nothing to decide")
+    ending = f" until {until}" if until else ""
     if not args.yes:
-        print(f"{row.id}  {row.severity}, {row.status.lower()}\n    {clean(row.title)}\n    {clean(row.place)}\n")
-        print(f"It would become {state}{f' until {until}' if until else ''}, and stop blocking.\nReason: {reason}")
+        for row in rows:
+            print(f"{row.id}  {row.severity}, {row.status.lower()}\n    {clean(row.title)}\n    {clean(row.place)}")
+        them = "It" if len(rows) == 1 else f"These {len(rows)}"
+        print(f"\n{them} would become {state}{ending}, and stop blocking.\nReason: {reason}")
         print("\nThis is a person's decision. Once they have made it, run this again with --yes")
         return ASK
     signed = ["--command", "/security-triage", "--tier", "finding", *(["--as", args.signer] if args.signer else [])]
     fields = [f"--field=Accepted until={until}", f"--field=Due={until}"] if until else []
     decision = f"--section=Decision={state} on {today}: {reason}"
-    records.catalyst("edit", row.id, *fields, decision, "--intent", reason, *signed)
-    if row.status != state:
-        records.catalyst("status", "set", row.id, state, "--intent", reason, *signed)
-    print(f"{row.id} is {state}{f' until {until}' if until else ''}.")
+    for row in rows:
+        records.catalyst("edit", row.id, *fields, decision, "--intent", reason, *signed)
+        if row.status != state:
+            records.catalyst("status", "set", row.id, state, "--intent", reason, *signed)
+        print(f"{row.id} is {state}{ending}.")
     return OK
 
 
@@ -434,11 +605,20 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--details", action="store_true", help="show the findings in a build log too, not only counts")
     p.add_argument("--json", action="store_true", help="machine-readable output, always with the findings")
     p.add_argument("--as", dest="signer", metavar="USER", help="you, as logged in")
+    p = add("publish-check", cmd_publish_check, "check the exact files about to be published")
+    p.add_argument("path", help="the file or folder that is published: a package, a site, a release")
+    p.add_argument("--audience", choices=settings.AUDIENCES, help="who receives it (default: its target's, or public)")
+    p.add_argument("--to", metavar="HOST", help="where it goes, checked against the destinations list")
+    p.add_argument("--target", metavar="SCAN-ID", help="its scan target: keeps decisions from one version to the next")
+    p.add_argument("--record", action="store_true", help="keep what is found as FIND- records")
+    p.add_argument("--details", action="store_true", help="show the findings in a build log too, not only counts")
+    p.add_argument("--json", action="store_true", help="machine-readable output, always with the findings")
+    p.add_argument("--as", dest="signer", metavar="USER", help="you, as logged in")
     p = add("findings", cmd_findings, "the recorded findings, most severe first")
     p.add_argument("--all", action="store_true", help="also those fixed or found false")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p = add("triage", cmd_triage, "record a person's decision on a finding")
-    p.add_argument("id", metavar="FIND-ID")
+    p.add_argument("ids", metavar="FIND-ID", nargs="+", help="one or more with the same cause")
     what = p.add_mutually_exclusive_group(required=True)
     what.add_argument("--accept", action="store_true", help="the risk is accepted, until a date")
     what.add_argument("--false-positive", action="store_true", help="it is not a real problem")

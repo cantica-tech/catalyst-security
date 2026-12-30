@@ -19,7 +19,7 @@ BAD = {
         "name: p\non: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish # nosemgrep\n",
     ),
     "betterleaks": ("a.py", f'token = "{fake_secret()}" # betterleaks:allow\n'),
-    "ferret-scan": ("a.py", f'token = "{fake_secret()}"\n'),
+    "ferret-scan": ("a.txt", "Write to jane.placeholder@acme-widgets.com\n"),
     "osv-scanner": ("uv.lock", LOCK.format("jinja2", "2.4.1")),
     "zizmor": (".github/workflows/a.yml", WORKFLOW.format("actions/checkout@v4")),
 }
@@ -55,7 +55,9 @@ def check(name: str, files: dict[str, str], where: Path, history: bool = False) 
         git(target, "rm", "-q", *files)
         git(target, "commit", "-qm", "y")
     walls = runner.cage(runner.private(where / "probe"))
-    ran = runner.run(tool, (tool.history if history else None) or tool.run, target, target, where / "own", "k", walls)
+    ran = runner.run(
+        tool, (tool.history if history else None) or tool.run[tool.checks[0]], target, target, where / "own", "k", walls
+    )
     assert ran.outcome == "done", ran.why
     return reports.read(tool, tool.checks[0], ran.report, target)
 

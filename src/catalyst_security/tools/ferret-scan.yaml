@@ -1,10 +1,10 @@
-# Ferret Scan: personal data and secrets in documents and code. Here only its secret detection runs, at high confidence:
-# it can replace Betterleaks for the files, or run beside it. It does not read the git history.
+# Ferret Scan: personal data and hidden metadata in what is published, documents included, and the text of those
+# documents for the other tools. It can also check secrets at high confidence, instead of Betterleaks or beside it.
 tool: ferret-scan
-summary: secrets in files, documents included
+summary: personal data, hidden metadata and secrets, in documents too
 home: https://github.com/awslabs/ferret-scan
 licence: Apache-2.0
-checks: [secrets]
+checks: [personal-data, metadata, secrets]
 version: 2.9.1
 assets:
   darwin-amd64:
@@ -23,8 +23,33 @@ assets:
     url: https://github.com/awslabs/ferret-scan/releases/download/v2.9.1/ferret-scan_2.9.1_windows_amd64.exe
     sha256: 88f2050a8c6f1fcee075801754463c23b6cbe693960bcf83b5ebb09c0cbdd200
 # {scratch} is an empty configuration folder: neither the user's nor the project's settings change what is checked.
-run: ["{tool}", --file, "{target}", --recursive, --format, sarif, --checks, SECRETS, --confidence, high, --fail-on-incomplete, --quiet]
+# --show-match puts what was found in the report, so it can be compared with the project's public contacts. The report
+# is in the scan's private folder, deleted after it; the value is never shown or kept.
+run:
+  secrets: ["{tool}", --file, "{target}", --recursive, --format, json, --checks, SECRETS, --confidence, high, --fail-on-incomplete, --quiet]
+  personal-data: ["{tool}", --file, "{target}", --recursive, --format, json, --checks, "BANK_ACCOUNT,CREDIT_CARD,DATE_OF_BIRTH,DRIVERS_LICENSE,EMAIL,INTELLECTUAL_PROPERTY,MEDICAL_ID,NATIONAL_ID,PASSPORT,PERSON_NAME,PHONE,PHYSICAL_ADDRESS,SSN", --confidence, "high,medium", --show-match, --quiet]
+  metadata: ["{tool}", --file, "{target}", --recursive, --format, json, --checks, METADATA, --confidence, all, --quiet]
+text: ["{tool}", --file, "{target}", --recursive, --preprocess-only, --quiet]
 env: {FERRET_CONFIG_DIR: "{scratch}"}
 exit: {0: done}
-report: {format: sarif, from: stdout}
-severity: {from: "property:confidenceLevel", map: {high: high, medium: medium, low: low}, default: high}
+report: {format: ferret, from: stdout}
+# An address is one however sure the tool is. For metadata its confidence says nothing about who is named, so the kind
+# decides: a person or a place is high, the name of a program is low. A notice of rights or confidentiality is listed and
+# stops nothing: the tool cannot tell a copyright line from a marked page.
+severity:
+  from: "property:confidence"
+  map: {high: high, medium: medium, low: low}
+  default: high
+  rules:
+    "email:*": high
+    "intellectual_property:*": medium
+    "metadata:GPS": high
+    "metadata:AUTHOR_INFO": high
+    "metadata:LAST_MODIFIED_BY": high
+    "metadata:MANAGER_INFO": high
+    "metadata:SOFTWARE_USER_PATH": high
+    "metadata:*_LOCATION_INFO": high
+    "metadata:*_CONTACT_INFO": high
+    "metadata:COMPANY_INFO": medium
+    "metadata:DOCUMENT_COMMENTS": medium
+    "metadata:*": low

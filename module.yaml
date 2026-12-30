@@ -81,8 +81,8 @@ entities:
       Check:
         kind: enum
         required: true
-        values: [Code, Secrets, Dependencies, Workflows]
-        hint: "exactly one of `Code` / `Secrets` / `Dependencies` / `Workflows`"
+        values: [Code, Secrets, Dependencies, Workflows, Personal data, Metadata]
+        hint: "exactly one of `Code` / `Secrets` / `Dependencies` / `Workflows`, or in a publication `Secrets` / `Personal data` / `Metadata`"
       Severity:
         kind: enum
         required: true
@@ -99,7 +99,7 @@ entities:
       Place:
         kind: text
         required: true
-        hint: "the file it is in, and the package for a dependency; for a secret, never its value"
+        hint: "the file it is in, and the package for a dependency; for a secret or personal data, never its value"
       Fingerprint:
         kind: text
         required: true
@@ -142,6 +142,9 @@ commands:
   - name: security-scan
     description: Have the chosen tools check the project, and record what they find
     argument_hint: "[<path>] [--changed]"
+  - name: security-publish-check
+    description: Have the chosen tools check the exact files about to be published
+    argument_hint: "<path> [public|customers|internal]"
   - name: security-triage
     description: Record a person's decision on a finding
     argument_hint: "<FIND-id>"
@@ -159,7 +162,7 @@ required_paths:
 roles:
   - id: security-officer
     name: Security Officer
-    actions: ["accept a risk, with a reason and an end date", "change the tools and the red and black lists", "/security-setup", "/security-scan", "/security-triage"]
+    actions: ["accept a risk, with a reason and an end date", "change the tools and the red and black lists", "/security-setup", "/security-scan", "/security-publish-check", "/security-triage"]
     reconciliation: propose
 
 contributions:

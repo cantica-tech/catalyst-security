@@ -16,8 +16,14 @@ import yaml
 
 from . import SecurityError
 
-CHECKS = ("code", "secrets", "dependencies", "workflows")
-"""The checks this version has, in the order they are shown."""
+SCAN_CHECKS = ("code", "secrets", "dependencies", "workflows")
+"""What `scan` checks in a project."""
+
+PUBLISH_CHECKS = ("secrets", "terms", "personal-data", "metadata")
+"""What `publish-check` checks in the files about to be published."""
+
+CHECKS = tuple(dict.fromkeys((*SCAN_CHECKS, *PUBLISH_CHECKS)))
+"""Every check this version has, in the order they are shown."""
 
 SEVERITIES = ("critical", "high", "medium", "low")
 """The four severities, most serious first."""
@@ -25,10 +31,10 @@ SEVERITIES = ("critical", "high", "medium", "low")
 OUTCOMES = ("done", "nothing")
 """What an exit code may mean: the tool finished, or it had nothing to look at. Any other code: it did not finish."""
 
-FORMATS = ("sarif", "betterleaks")
+FORMATS = ("sarif", "betterleaks", "ferret")
 """The report formats: SARIF, and those `reports` converts to it."""
 
-PLACEHOLDERS = {"tool", "target", "repo", "report", "files", "data", "empty", "scratch", "key"}
+PLACEHOLDERS = {"tool", "target", "repo", "report", "files", "data", "empty", "scratch", "key", "terms"}
 """What a command may ask to be filled in."""
 
 _SHA = re.compile(r"[0-9a-f]{64}")
@@ -70,11 +76,12 @@ class Tool:
     checks: tuple[str, ...]
     version: str
     assets: dict[str, Asset]  # system -> its program
-    run: list[str]
+    run: dict[str, list[str]]  # check -> its command
     exit: dict[int, str]
     report: dict[str, str]
     severity: dict[str, Any]
     history: list[str] | None = None
+    text: list[str] | None = None  # prints the text of documents, for the tools that cannot open them
     files: dict[str, Asset] = field(default_factory=dict)
     env: dict[str, str] = field(default_factory=dict)
     package: str | None = None
@@ -109,8 +116,9 @@ def parse(text: str) -> Tool:
             checks=tuple(raw["checks"]),
             version=raw["version"],
             assets={k: _asset(v, f"{name} {k}") for k, v in raw["assets"].items()},
-            run=raw["run"],
+            run=raw["run"] if isinstance(raw["run"], dict) else {c: raw["run"] for c in raw["checks"]},  # noqa: C420
             history=raw.get("history"),
+            text=raw.get("text"),
             exit=raw["exit"],
             report=raw["report"],
             severity=raw["severity"],
@@ -123,12 +131,14 @@ def parse(text: str) -> Tool:
     except (KeyError, TypeError, AttributeError) as exc:
         raise SecurityError(f"the definition of {name} is incomplete: {exc}") from None
     problems = [f"unknown check {c}" for c in tool.checks if c not in CHECKS]
+    problems += [f"no command for {c}" for c in tool.checks if not tool.run.get(c)]
     problems += [f"unknown outcome {o}" for o in tool.exit.values() if o not in OUTCOMES]
     if tool.report.get("format") not in FORMATS or tool.report.get("from") not in ("stdout", "file"):
         problems.append("its report needs a known `format`, and `from: stdout` or `from: file`")
     words = [*tool.severity.get("map", {}).values(), *tool.severity.get("rules", {}).values()]
     problems += [f"unknown severity {s}" for s in [*words, tool.severity.get("default")] if s not in SEVERITIES]
-    for part in [*tool.run, *(tool.history or []), *tool.env.values()]:
+    commands = [*tool.run.values(), tool.history or [], tool.text or []]
+    for part in [*(p for command in commands for p in command), *tool.env.values()]:
         problems += [f"unknown placeholder {{{p}}}" for p in re.findall(r"\{(\w+)\}", part) if p not in PLACEHOLDERS]
     if problems:
         raise SecurityError(f"the definition of {name} is wrong: {'; '.join(problems)}")

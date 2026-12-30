@@ -13,13 +13,16 @@ from typing import Any
 import yaml
 
 from . import SecurityError
-from .definitions import CHECKS, SEVERITIES, Tool
+from .definitions import CHECKS, PUBLISH_CHECKS, SEVERITIES, Tool
 
 LISTS = ("tools", "models", "packages", "licences", "terms", "destinations")
 """The lists `lists.yaml` may hold."""
 
-APPLIED = ("tools",)
-"""The lists this version applies; an entry in another one makes a scan incomplete."""
+APPLIED = ("tools", "terms", "destinations")
+"""The lists this version applies, the last two to publications; an entry in another one makes a scan incomplete."""
+
+AUDIENCES = ("public", "customers", "internal")
+"""Who may receive a publication, the widest first."""
 
 UNLISTED = ("allow", "red", "black")
 """What may happen to something on no list."""
@@ -33,6 +36,8 @@ class Settings:
     new: str = "high"  # a new finding this serious or worse blocks; "never": none does
     secrets: str = "always"
     due: dict[str, int] = field(default_factory=dict)
+    publish: dict[str, list[str]] = field(default_factory=dict)  # audience -> the checks that block for it
+    not_read: list[str] = field(default_factory=list)  # file names a publication may have without being read
 
     def blocks_new(self, severity: str) -> bool:
         """Whether a finding nobody has decided on blocks at `severity`."""
@@ -52,6 +57,10 @@ class Refusals:
     def used(self) -> bool:
         """Whether the list refuses anything."""
         return bool(self.black or self.red or self.unlisted != "allow")
+
+    def verdict_of(self, entry: str, today: date) -> bool:
+        """Whether a person let this red entry itself through, and still does."""
+        return any(a["entry"] == entry and a["until"] >= today for a in self.accepted)
 
     def verdict(self, name: str, today: date) -> tuple[str, str]:
         """`black`, `red` or `allow` for `name`, and why. Black wins over everything, an accepted red entry included."""
@@ -106,10 +115,19 @@ def _names(value: Any, where: str) -> list[str]:
 def load(tools: dict[str, Tool]) -> Settings:
     """`security.yaml`, every check answered and every tool known to serve it."""
     raw = _read("security.yaml")
-    _refuse_unknown(raw, ("use", "block", "due"), "security/security.yaml")
-    use, block, due = (raw.get(k) or {} for k in ("use", "block", "due"))
-    if not all(isinstance(part, dict) for part in (use, block, due)):
-        raise SecurityError("security/security.yaml: `use`, `block` and `due` each hold named settings")
+    _refuse_unknown(raw, ("use", "block", "due", "publish"), "security/security.yaml")
+    use, block, due, publish = (raw.get(k) or {} for k in ("use", "block", "due", "publish"))
+    if not all(isinstance(part, dict) for part in (use, block, due, publish)):
+        raise SecurityError("security/security.yaml: `use`, `block`, `due` and `publish` each hold named settings")
+    _refuse_unknown(publish, (*AUDIENCES, "not_read"), "security/security.yaml, `publish`")
+    if missing := [a for a in AUDIENCES if a not in publish]:
+        raise SecurityError(f"security/security.yaml, `publish`: say what blocks for {', '.join(missing)}")
+    for audience in AUDIENCES:
+        blocking = _names(publish[audience], f"security/security.yaml, `publish.{audience}`")
+        _refuse_unknown(dict.fromkeys(blocking), PUBLISH_CHECKS, f"security/security.yaml, `publish.{audience}`")
+        if "secrets" not in blocking:
+            raise SecurityError(f"security/security.yaml, `publish.{audience}`: secrets block for everyone")
+    not_read = _names(publish.get("not_read") or [], "security/security.yaml, `publish.not_read`")
     _refuse_unknown(use, CHECKS, "security/security.yaml, `use`")
     _refuse_unknown(block, ("new", "secrets"), "security/security.yaml, `block`")
     _refuse_unknown(due, SEVERITIES, "security/security.yaml, `due`")
@@ -120,7 +138,7 @@ def load(tools: dict[str, Tool]) -> Settings:
             if name not in tools or check not in tools[name].checks:
                 able = ", ".join(t.name for t in tools.values() if check in t.checks)
                 raise SecurityError(f"security/security.yaml: {name} does not check {check}; one of {able} does")
-    settings = Settings(use, block.get("new", "high"), block.get("secrets", "always"), due)
+    settings = Settings(use, block.get("new", "high"), block.get("secrets", "always"), due, publish, not_read)
     if settings.new not in (*SEVERITIES, "never"):
         raise SecurityError(f"security/security.yaml: `block.new` is one of {', '.join(SEVERITIES)} or never")
     if settings.secrets not in ("always", "new"):
@@ -130,10 +148,18 @@ def load(tools: dict[str, Tool]) -> Settings:
     return settings
 
 
+def load_contacts() -> list[str]:
+    """The addresses, numbers and names this project publishes on purpose (`contacts` in `lists.yaml`)."""
+    found = _names(_read("lists.yaml").get("contacts") or [], "security/lists.yaml, `contacts`")
+    if any(not c.strip("*?@. ") for c in found):
+        raise SecurityError("security/lists.yaml, `contacts`: an entry that matches everything hides everything")
+    return found
+
+
 def load_lists() -> dict[str, Refusals]:
     """`lists.yaml`, by list name; every list is there, empty when the file has none."""
     raw = _read("lists.yaml")
-    _refuse_unknown(raw, LISTS, "security/lists.yaml")
+    _refuse_unknown(raw, (*LISTS, "contacts"), "security/lists.yaml")
     out = {}
     for name in LISTS:
         where = f"security/lists.yaml, `{name}`"
@@ -151,5 +177,7 @@ def load_lists() -> dict[str, Refusals]:
         if part.get("unlisted", "allow") not in UNLISTED:
             raise SecurityError(f"{where}, `unlisted` is one of {', '.join(UNLISTED)}")
         black, red = (_names(part.get(k) or [], f"{where}, `{k}`") for k in ("black", "red"))
+        if name == "terms" and part.get("unlisted", "allow") != "allow":
+            raise SecurityError(f"{where}: every word is unlisted, so `unlisted` has no use here")
         out[name] = Refusals(black, red, accepted, part.get("unlisted", "allow"))
     return out
