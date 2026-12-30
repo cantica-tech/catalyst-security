@@ -1,0 +1,72 @@
+# Rules of Rules — security module
+
+> Module contribution (`MODULE-SPECIFICATION.md` §6.1): appended to the
+> deployed `rules/Rules-of-Rules.md`, after the kernel's handbook, under
+> `### From module security`. It never replaces kernel content.
+> Its meta-rules are numbered in the module's namespace, `rr-SEC-NNN`.
+
+This module has existing tools check what a project produces, and keeps what
+they find. It detects nothing itself. What is checked is a **scan target**
+(`SCAN-`); a problem found in it is a **finding** (`FIND-`). Which tools check
+it, what blocks, and the red and black lists are the project's settings, in
+its criterion: `security/security.yaml` and `security/lists.yaml`.
+
+## The tier decides the artifact
+
+A chore changes no rule's behaviour and has no artifact. Naming something to
+keep safe, or no longer doing so, is a `SCAN-`; a problem found is a `FIND-`.
+The fix itself is work like any other, under the module that governs it.
+
+## 1. `rr-SEC-001` Every tool answers the same interface
+
+A tool is used only through its definition: what it checks, its pinned
+version, how it is run, what its exit codes mean, how its report is read and
+how its severities translate. The definitions belong to the module, because
+they say what runs on a person's machine. A project chooses among them by
+name; changing a tool changes that one line.
+
+## 2. `rr-SEC-002` An incomplete scan is not a result
+
+A scan that could not check something says so and exits `1`. Whoever reports
+it says what was not checked. Turning a check off (`[]`) is a choice, and
+every scan repeats it.
+
+## 3. `rr-SEC-003` One problem, one finding
+
+A repeated result is matched to its record. A dependency is one finding for
+each lock file it is in, whatever the number of its advisories. A finding is
+`Fixed` only by a complete scan of the whole project that no longer reports
+it, never by hand.
+
+## 4. `rr-SEC-004` Only a person decides that a problem may stay
+
+`Accepted` needs a reason and an end date; after it, the finding is open
+again. `False positive` needs a reason. A decision on a dependency covers the
+advisories known that day: a new one reopens it. An agent may propose either,
+with its reasons, and records it only once the person has decided.
+
+## 5. `rr-SEC-005` Blocking starts with what is new
+
+A new finding as serious as `block.new`, and any secret nobody has decided
+on, blocks. A finding already recorded is listed with its due date, and is
+overdue after it. Recording a finding is not a decision to live with it.
+
+## 6. `rr-SEC-006` A leaked secret is replaced, not only removed
+
+A secret that reached a shared repository is known to others. Its finding
+closes once the secret is revoked and replaced; removing it from the files
+leaves it in the history, where the scan still finds it. Afterwards the
+finding is `False positive`, its reason saying when the secret was revoked.
+
+## 7. `rr-SEC-007` Black and red
+
+What is on a black list is never used: the entry itself must change. What is
+on a red list needs a decision under `accepted`, with its reason and its end.
+An agent may propose an entry; it never removes one, nor lets one through.
+
+## 8. `rr-SEC-008` The Security Officer answers for it
+
+The `Security Officer`, the role this module declares, accepts risks and
+changes the tools and the lists. Anyone may scan and read the findings. The
+record says who decided; a project that wants catalyst to refuse anyone else
+governs its findings with a `WORKFLOW-`.

@@ -1,0 +1,34 @@
+# Security Module Laws and Invariants
+
+The laws the `security` module adds to catalyst's ten (the kernel's
+`INVARIANTS.md`). This file extends the kernel's and never overrides it
+(`MODULE-SPECIFICATION.md` §6.4).
+
+## The law
+
+- **SEC-L1 — Not checked is never clean.** A scan that did not finish says
+  what it did not check, and is never reported as a clean result. A finding is
+  closed because a complete scan no longer reports it, or by a person's
+  decision; nothing else hides one.
+- **SEC-L2 — A person accepts a risk.** Accepting a finding, calling it false
+  or letting a red entry through is a person's decision, with a reason, and
+  for a risk an end date. An agent proposes it, never makes it.
+- **SEC-L3 — What is found stays private.** No finding, and no secret's value,
+  goes to a public place: a commit, an issue, a pull request, a build log.
+  Nothing about the project is sent anywhere to check it.
+
+<!-- catalyst: end of the session brief -->
+
+## The invariants
+
+| Invariant | Law | Enforced by |
+|---|---|---|
+| INV-SEC-1 the project's settings choose among the module's tools, and never hold a command | SEC-L1 | `catalyst security`: the definitions are in its program; an unknown name or key stops it |
+| INV-SEC-2 black wins over every decision; red waits for one | SEC-L2 | `catalyst security`: the tools list before a tool runs; the other lists make a scan incomplete until this module checks them |
+| INV-SEC-3 an exit code a definition does not list, a missing report, a missing tool or an old vulnerability list is an incomplete scan | SEC-L1 | `catalyst security scan` (exit `1`) |
+| INV-SEC-4 a tool is the file its definition pins | SEC-L1 | `catalyst security`: its SHA-256, at installation and before each scan |
+| INV-SEC-5 an accepted finding has its end date and its reason | SEC-L2 | the `Accepted` guard (`section_written: Decision`, `holds`), `catalyst security triage` |
+| INV-SEC-6 a decision covers the advisories it was made on, and no later one | SEC-L2 | `catalyst security scan`: a new advisory reopens the finding |
+| INV-SEC-7 a finding past its date is overdue | L1 | `due: Due`: `catalyst inbox`, `catalyst check` |
+| INV-SEC-8 no secret's value is kept, not even hashed | SEC-L3 | `catalyst security`: the tools hide it, the record holds its rule and place |
+| INV-SEC-9 beside any module, naming none | L9 | `catalyst module audit`, in this module's CI |

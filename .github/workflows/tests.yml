@@ -1,0 +1,74 @@
+# The program matches its sources; its own judgement, on every system it runs on; each real tool on a bad and a good
+# sample; and the module installed on the latest released kernel, once one has command groups (0.143.0).
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [development]
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.11.26"
+  PYTEST: "--with pyyaml==6.0.5 pytest@9.2.0 -q"
+
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The program matches its sources
+        run: python3 scripts/build_program.py --check
+      - name: Its judgement
+        shell: bash
+        run: |
+          python3 -m pip install --quiet "uv==${UV_VERSION}"
+          uvx --python 3.13 $PYTEST tests/test_module.py tests/test_scan.py
+
+  tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install every tool, and the one vulnerability list the samples need
+        run: |
+          python3 -m pip install --quiet "uv==${UV_VERSION}"
+          CATALYST_HOME="$RUNNER_TEMP/home" uv run --no-project --python 3.13 python scripts/install_tools.py PyPI
+      - name: Each tool on a bad and a good sample
+        run: |
+          CATALYST_SECURITY_HOME="$RUNNER_TEMP/home" CATALYST_SECURITY_REQUIRE=1 \
+            uvx --python 3.13 $PYTEST tests/test_tools.py
+      - name: Fetch the latest released kernel
+        id: kernel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(gh api repos/cantica-tech/cantica-tech/contents/catalyst/kernel --jq '.[].name' \
+            | sed -n 's/^v//p' | sort -V | tail -1)
+          if [ "$(printf '%s\n' 0.143.0 "$version" | sort -V | head -1)" != "0.143.0" ]; then
+            echo "::notice::kernel $version has no command groups: the install tests wait for 0.143.0"
+            exit 0
+          fi
+          base="https://raw.githubusercontent.com/cantica-tech/cantica-tech/main/catalyst/kernel/v$version"
+          curl -fsSL -o "$RUNNER_TEMP/catalyst.pyz" "$base/catalyst.pyz"
+          curl -fsSL -o "$RUNNER_TEMP/kernel.zip" "$base/kernel-v$version.zip"
+          unzip -q "$RUNNER_TEMP/kernel.zip" -d "$RUNNER_TEMP/kernel"
+          echo "ready=yes" >> "$GITHUB_OUTPUT"
+      - name: The module on that kernel
+        if: steps.kernel.outputs.ready == 'yes'
+        run: |
+          CATALYST_SECURITY_HOME="$RUNNER_TEMP/home" CATALYST_SECURITY_REQUIRE=1 \
+            CATALYST_PYZ="$RUNNER_TEMP/catalyst.pyz" CATALYST_KERNEL="$RUNNER_TEMP/kernel" \
+            uvx --python 3.13 $PYTEST tests/test_install.py

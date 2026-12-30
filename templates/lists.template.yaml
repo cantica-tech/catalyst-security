@@ -1,0 +1,17 @@
+# What this project refuses. `black`: never, whatever anyone decided. `red`: not without a person's decision, written
+# under `accepted` with a reason and an end date. Entries may use `*`. Example:
+#
+#   tools:
+#     black: ["some-scanner"]
+#     red: ["ferret-scan"]
+#     accepted:
+#       - { entry: "ferret-scan", reason: "tried on a copy first", until: 2027-03-31 }
+#
+# This version applies `tools`. It reads the other lists too, and a scan says it is incomplete while one of them has an
+# entry it cannot check yet, rather than calling the project clean.
+tools: {}
+models: {}
+packages: {}
+licences: {}
+terms: {}
+destinations: {}

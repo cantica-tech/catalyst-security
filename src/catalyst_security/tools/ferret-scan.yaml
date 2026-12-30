@@ -1,0 +1,30 @@
+# Ferret Scan: personal data and secrets in documents and code. Here only its secret detection runs, at high confidence:
+# it can replace Betterleaks for the files, or run beside it. It does not read the git history.
+tool: ferret-scan
+summary: secrets in files, documents included
+home: https://github.com/awslabs/ferret-scan
+licence: Apache-2.0
+checks: [secrets]
+version: 2.9.1
+assets:
+  darwin-amd64:
+    url: https://github.com/awslabs/ferret-scan/releases/download/v2.9.1/ferret-scan_2.9.1_darwin_amd64
+    sha256: abde472dd1289a5836b5f6bea3b91f9885788815f2d19bb3143f4de83ab8d559
+  darwin-arm64:
+    url: https://github.com/awslabs/ferret-scan/releases/download/v2.9.1/ferret-scan_2.9.1_darwin_arm64
+    sha256: 4a44d9d57311ed678cb2d20773f59c21a92824fd20fa036e821a84d9b1d99a46
+  linux-amd64:
+    url: https://github.com/awslabs/ferret-scan/releases/download/v2.9.1/ferret-scan_2.9.1_linux_amd64
+    sha256: 995803c9aa86bb30be3350ef59e369035310f6b21303b947f0b9f70534c0808a
+  linux-arm64:
+    url: https://github.com/awslabs/ferret-scan/releases/download/v2.9.1/ferret-scan_2.9.1_linux_arm64
+    sha256: ff197852c27667d3d779bb02466ddbda9562e3d66638da9bdf82c889be0f457c
+  windows-amd64:
+    url: https://github.com/awslabs/ferret-scan/releases/download/v2.9.1/ferret-scan_2.9.1_windows_amd64.exe
+    sha256: 88f2050a8c6f1fcee075801754463c23b6cbe693960bcf83b5ebb09c0cbdd200
+# {scratch} is an empty configuration folder: neither the user's nor the project's settings change what is checked.
+run: ["{tool}", --file, "{target}", --recursive, --format, sarif, --checks, SECRETS, --confidence, high, --fail-on-incomplete, --quiet]
+env: {FERRET_CONFIG_DIR: "{scratch}"}
+exit: {0: done}
+report: {format: sarif, from: stdout}
+severity: {from: "property:confidenceLevel", map: {high: high, medium: medium, low: low}, default: high}

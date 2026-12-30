@@ -1,2 +1,4 @@
 # Ruff: the cantica-tech standard plus this repository's ratchet only.
 extend = ".standards/ruff.toml"
+# Third-party code is kept as its authors publish it.
+extend-exclude = ["third_party"]

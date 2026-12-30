@@ -1,0 +1,169 @@
+id: security
+name: Security Module
+version: 0.1.0
+description: A process module with one purpose, having existing, mostly open-source, tools check what a project produces for vulnerabilities, secrets and unsafe settings, and keeping what they find as records people decide on; it detects nothing itself. Beside any other module, or alone in a criterion.
+grounding_type: rule
+format: 3
+
+# The module's own meta-rules and invariants: rr-SEC-NNN and INV-SEC-n.
+namespace: SEC
+# The first kernel that runs a module's command group (`command_group`, `catalyst module trust`).
+kernel_version: ">=0.143.0"
+
+# `catalyst security …`: one self-contained file, built from src/ by scripts/build_program.py. The tool definitions
+# are inside it, because they say what is run: trusting this file covers them too.
+command_group:
+  name: security
+  program: program/security.pyz
+  summary: have existing tools check this project, and decide on what they find
+
+# Ceremony tiers (rr-META-006): a chore needs no artifact; what is scanned is a SCAN; a problem found is a FIND.
+tiers:
+  - id: chore
+    artifact: none
+    commit: "chore:"
+  - id: target
+    artifact: SCAN
+  - id: finding
+    artifact: FIND
+
+entities:
+  SCAN:
+    name: "Scan target"
+    plural: "Scan targets"
+    created_by: /security-setup
+    folder: scan-targets
+    grounding: required
+    grounding_field: Protects
+    status_hint: "exactly one of `Active` / `Retired` (starts `Active`; `Retired` is its closed state)"
+    fields:
+      Protects:
+        kind: ref-list
+        required: true
+        to: rule
+        hint: "the rule IDs that say why this is kept safe — **required**"
+      Path:
+        kind: text
+        required: true
+        hint: "what is scanned: a path from the project's root, `.` for all of it"
+      Audience:
+        kind: enum
+        required: true
+        values: [Public, Customers, Internal]
+        hint: "exactly one of `Public` / `Customers` / `Internal`: who receives it"
+      Ships:
+        kind: text
+        hint: "what reaches its users, when the project's files do not say so: a desktop application's runtime declared as a development dependency, for example"
+    states: [Active, Retired]
+    initial: Active
+    closed: [Retired]
+    sections:
+      - Description: |
+          What it is, who receives it, and what would go wrong if it were
+          unsafe.
+      - Related: |
+          Other `SCAN-` IDs it is part of or contains.
+    definition: "A `SCAN-NNNNNN` names one thing the project keeps safe: which files, who receives them, and the rules that ask for it. Its findings (`FIND-`) hang from it. Which tools check it is the project's setting (`security/security.yaml`), not this record's."
+  FIND:
+    name: "Security finding"
+    plural: "Security findings"
+    created_by: /security-scan
+    folder: findings
+    grounding: inherited
+    grounding_field: Target
+    status_hint: "exactly one of `Open` / `Accepted` / `Fixed` / `False positive` (starts `Open`; `Fixed` and `False positive` are its closed states)"
+    fields:
+      Target:
+        kind: ref
+        required: true
+        to: SCAN
+        hint: "the `SCAN-NNNNNN` it was found in"
+      Check:
+        kind: enum
+        required: true
+        values: [Code, Secrets, Dependencies, Workflows]
+        hint: "exactly one of `Code` / `Secrets` / `Dependencies` / `Workflows`"
+      Severity:
+        kind: enum
+        required: true
+        values: [Critical, High, Medium, Low]
+        hint: "exactly one of `Critical` / `High` / `Medium` / `Low`, translated from the tool's own words"
+      Tool:
+        kind: text
+        required: true
+        hint: "the tool or tools that reported it"
+      Rule:
+        kind: text
+        required: true
+        hint: "the tool's rule, or the advisories of a dependency, comma-separated: a decision covers these and no others"
+      Place:
+        kind: text
+        required: true
+        hint: "the file it is in, and the package for a dependency; for a secret, never its value"
+      Fingerprint:
+        kind: text
+        required: true
+        hint: "written by `catalyst security scan`: how a later scan recognizes it; made of its place and rule, never of a secret"
+      First seen:
+        kind: date
+        required: true
+        hint: "YYYY-MM-DD: the first scan that reported it"
+      Due:
+        kind: date
+        hint: "YYYY-MM-DD: when it is to be fixed by, or decided on again once accepted"
+      Accepted until:
+        kind: date
+        hint: "YYYY-MM-DD: when an accepted risk ends; the finding blocks again after it"
+    states: [Open, Accepted, Fixed, "False positive"]
+    initial: Open
+    closed: [Fixed, "False positive"]
+    due: Due
+    guards:
+      Accepted:
+        - section_written: Decision
+        - holds: "Accepted until is set"
+      "False positive":
+        - section_written: Decision
+    sections:
+      - Description: |
+          What the tool reported and what it means here. Never a secret's
+          value, nor how to use the weakness.
+      - Decision: |
+          Why its risk is accepted, or why it is not a real problem, and who
+          decided. Written by `catalyst security triage`.
+      - Related: |
+          Other `FIND-` IDs with the same cause.
+    definition: "A `FIND-NNNNNN` records one problem a tool reported in a scan target: the check, the tool's rule, its severity, its place and its due date. A repeated result is matched to its record, never recorded twice. It is `Fixed` when a complete scan no longer reports it, `Accepted` by a person's decision with a reason and an end date, `False positive` when it is not a real problem. It never holds a secret's value."
+
+commands:
+  - name: security-setup
+    description: Choose what is scanned and by which tools, and install the tools
+    argument_hint: "[<path>]"
+  - name: security-scan
+    description: Have the chosen tools check the project, and record what they find
+    argument_hint: "[<path>] [--changed]"
+  - name: security-triage
+    description: Record a person's decision on a finding
+    argument_hint: "<FIND-id>"
+
+# The project's settings, in its criterion: which tools, what blocks, and the red and black lists.
+required_paths:
+  - path: security/security.yaml
+    invariant: INV-SEC-1
+    seed: templates/security.template.yaml
+  - path: security/lists.yaml
+    invariant: INV-SEC-2
+    seed: templates/lists.template.yaml
+
+# The role this module declares and owns (fw-IDENTITY-000020): it grants only this module's commands.
+roles:
+  - id: security-officer
+    name: Security Officer
+    actions: ["accept a risk, with a reason and an end date", "change the tools and the red and black lists", "/security-setup", "/security-scan", "/security-triage"]
+    reconciliation: propose
+
+contributions:
+  rules_of_rules: rules-of-rules.module.md
+  code_of_conduct: code-of-conduct.module.md
+  invariants: INVARIANTS.module.md
+  migrations: migrations/

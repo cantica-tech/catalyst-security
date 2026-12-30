@@ -1,0 +1,21 @@
+# What `catalyst security scan` does in this project. It only chooses among the tools the module knows
+# (`catalyst security tools`): a command can never be written here.
+
+# The tools of each check. Several may serve one check; `[]` turns a check off, and every scan then says so.
+use:
+  code: [opengrep]
+  secrets: [betterleaks]
+  dependencies: [osv-scanner]
+  workflows: [zizmor]
+
+# What makes a scan exit 2. `new`: a finding with no decision yet, at this severity or worse (critical, high, medium,
+# low, or never). `secrets`: `always`, recorded or not, until a person has decided on it; or `new`, like the others.
+block:
+  new: high
+  secrets: always
+
+# Days to fix a finding, from the day it is first seen. A severity left out has no due date.
+due:
+  critical: 7
+  high: 30
+  medium: 90
