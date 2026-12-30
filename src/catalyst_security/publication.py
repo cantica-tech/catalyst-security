@@ -20,7 +20,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 from typing import IO
 
-from . import SecurityError
+from . import SecurityError, images
 from .settings import Refusals
 
 MAX_BYTES = 4 << 30
@@ -59,6 +59,13 @@ class Publication:
     count: int = 0  # files as published, before any archive is opened
     digest: str = ""  # tells whether what is published is what was checked
     left: int = 0  # bytes that may still be unpacked
+    system: Path = Path()  # the files an image has from its system and installed packages
+    system_names: list[str] = field(default_factory=list)
+    installed: list[str] = field(default_factory=list)  # which those are
+    images: list[images.Image] = field(default_factory=list)
+    digests: list[str] = field(default_factory=list)  # what a registry names them by
+    inside: list[str] = field(default_factory=list)  # the paths in the images
+    part_missing: bool = False  # an architecture or a layer is not there to be checked
 
     def shown(self, path: str) -> str:
         """A path in the copy or in the text as the file it belongs to: a document's parts are the document."""
@@ -134,11 +141,49 @@ def _members(path: Path, folder: str, pub: Publication) -> list[str] | None:
     return out
 
 
+def _image(name: str, source: Path, pub: Publication, depth: int) -> None:
+    """Add the image `source`, published as `name`: its own files are opened like any other."""
+
+    def spend(size: int) -> None:
+        """Count what is unpacked."""
+        pub.left -= size
+        if pub.left < 0:
+            raise SecurityError("it holds more than can be unpacked")
+
+    store = pub.files.parent / "images" / str(len(pub.digests) + len(pub.images) + len(pub.unread))
+    while store.exists():
+        store = store.with_name(f"{store.name}-")
+    store.mkdir(parents=True)
+    try:
+        taken = images.take(source, name, images.Room(store, pub.files, pub.system, pub.installed, spend))
+    except (SecurityError, *BROKEN) as exc:
+        pub.unread[name] = str(exc) if isinstance(exc, SecurityError) else "it could not be opened (damaged)"
+        pub.part_missing = True
+        return
+    pub.images += taken.images
+    pub.digests += taken.digests
+    pub.inside += taken.inside
+    pub.system_names += taken.system
+    pub.unread |= taken.missing
+    pub.part_missing |= bool(taken.missing)
+    if len(pub.names) + len(pub.system_names) + len(taken.files) > MAX_FILES:
+        raise SecurityError(f"it has more than {MAX_FILES} files")
+    for inner in taken.files:
+        _open(inner, pub, depth + 1)
+
+
 def _open(name: str, pub: Publication, depth: int) -> None:
     """Add the file `name`, opened when it is an archive."""
     path = pub.files / name
     if len(pub.names) >= MAX_FILES:
         raise SecurityError(f"it has more than {MAX_FILES} files")
+    if depth < MAX_DEPTH and images.is_archive(path):
+        _image(name, path, pub, depth)
+        if name in pub.unread:
+            pub.names.append(name)
+        else:
+            path.unlink()
+        return
     if not name.lower().endswith(DOCUMENTS):
         folder = f"{name}!"
         try:
@@ -151,9 +196,7 @@ def _open(name: str, pub: Publication, depth: int) -> None:
             pub.names.append(name)
             return
         if found is not None:
-            with path.open("rb") as f:
-                program = f.read(2) in (b"MZ", b"\x7fE", b"\xcf\xfa", b"\xca\xfe")
-            if not program:  # a program with an archive at its end is read as both
+            if not is_program(path):  # a program with an archive at its end is read as both
                 path.unlink()
                 for inner in found:
                     _open(inner, pub, depth + 1)
@@ -163,19 +206,34 @@ def _open(name: str, pub: Publication, depth: int) -> None:
     pub.names.append(name)
 
 
-def take(source: Path, base: Path) -> Publication:
-    """Copy the file or folder `source` as it is, whatever git ignores, and open its archives."""
+def take(source: Path, base: Path, installed: list[str] | None = None) -> Publication:
+    """Copy the file or folder `source` as it is, whatever git ignores, and open its archives and images. `installed`
+    says which of an image's files are its system's and its packages'."""
     if not source.exists():
         raise SecurityError(f"{source.name} does not exist")
     pub = Publication(base / "files", base / "text", left=MAX_BYTES)
+    pub.system, pub.installed = base / "system", installed or []
     pub.files.mkdir()
+    pub.system.mkdir()
     pub.text.mkdir()
     found: list[tuple[str, Path]] = []
+    whole = hashlib.sha256()
     if source.is_file():
         found.append((source.name, source))
+    elif images.is_folder(source):
+        pub.count = sum(p.is_file() for p in source.rglob("*"))
+        _image(source.name, source, pub, 0)
     else:
         for folder, folders, names in os.walk(source):
             here = Path(folder)
+            if images.is_folder(here):
+                name = here.relative_to(source).as_posix()
+                pub.count += sum(p.is_file() for p in here.rglob("*"))
+                _image(name, here, pub, 0)
+                folders.clear()
+                for digest in pub.digests:
+                    whole.update(f"{digest}  {name}\n".encode())
+                continue
             for d in [d for d in folders if (here / d).is_symlink()]:
                 pub.unread[(here / d).relative_to(source).as_posix()] = "it is a link"
             if ".git" in folders or ".git" in names:
@@ -184,7 +242,6 @@ def take(source: Path, base: Path) -> Publication:
                 folders[:] = [d for d in folders if d != ".git"]
             folders.sort()
             found += [((here / n).relative_to(source).as_posix(), here / n) for n in sorted(names) if n != ".git"]
-    whole = hashlib.sha256()
     for name, path in found:
         if path.is_symlink() or not path.is_file():
             pub.unread[name] = "it is a link" if path.is_symlink() else "it is not a file"
@@ -205,9 +262,23 @@ def take(source: Path, base: Path) -> Publication:
     if not source.is_file():
         pub.digest = whole.hexdigest()
     # a name is searched like a text, one a line
-    listed = "\n".join(pub.names).encode("utf-8", "replace")
+    listed = "\n".join([*pub.names, *pub.system_names]).encode("utf-8", "replace")
     (pub.text / NAMES).write_bytes(listed)
+    if pub.system_names:
+        pub.notes.append(
+            f"{len(pub.system_names)} files of the image's system and installed packages: searched for secrets and "
+            "listed terms, not for personal data"
+        )
     return pub
+
+
+def is_program(path: Path) -> bool:
+    """Whether a file is a compiled program or library, by its first bytes."""
+    try:
+        with path.open("rb") as f:
+            return f.read(4)[:2] in (b"MZ", b"\x7fE", b"\xcf\xfa", b"\xca\xfe")
+    except OSError:
+        return False
 
 
 def add_text(pub: Publication, printed: bytes, may_skip: list[str]) -> None:

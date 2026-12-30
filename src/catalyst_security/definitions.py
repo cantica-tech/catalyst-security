@@ -19,8 +19,11 @@ from . import SecurityError
 SCAN_CHECKS = ("code", "secrets", "dependencies", "workflows")
 """What `scan` checks in a project."""
 
-PUBLISH_CHECKS = ("secrets", "terms", "personal-data", "metadata")
-"""What `publish-check` checks in the files about to be published."""
+IMAGE_CHECKS = ("image-packages", "image-build")
+"""What `publish-check` checks in a container image, beside what it checks in every file."""
+
+PUBLISH_CHECKS = ("secrets", "terms", "personal-data", "metadata", *IMAGE_CHECKS)
+"""What `publish-check` checks in what is about to be published."""
 
 CHECKS = tuple(dict.fromkeys((*SCAN_CHECKS, *PUBLISH_CHECKS)))
 """Every check this version has, in the order they are shown."""
@@ -31,7 +34,7 @@ SEVERITIES = ("critical", "high", "medium", "low")
 OUTCOMES = ("done", "nothing")
 """What an exit code may mean: the tool finished, or it had nothing to look at. Any other code: it did not finish."""
 
-FORMATS = ("sarif", "betterleaks", "ferret")
+FORMATS = ("sarif", "betterleaks", "ferret", "trivy")
 """The report formats: SARIF, and those `reports` converts to it."""
 
 PLACEHOLDERS = {"tool", "target", "repo", "report", "files", "data", "empty", "scratch", "key", "terms"}
@@ -63,6 +66,8 @@ class Data:
     path: str
     max_age_hours: int
     lists: dict[str, list[str]]  # list name -> the file patterns that need it
+    registry: bool = False  # `url` is a list's manifest in a container registry, which names its one part by checksum
+    tags: dict[str, int] = field(default_factory=dict)  # in a registry, the version of each list this tool reads
 
 
 @dataclass(frozen=True)
@@ -81,10 +86,12 @@ class Tool:
     report: dict[str, str]
     severity: dict[str, Any]
     history: list[str] | None = None
+    contents: list[str] | None = None  # writes the list of what an image holds (SBOM)
     text: list[str] | None = None  # prints the text of documents, for the tools that cannot open them
     files: dict[str, Asset] = field(default_factory=dict)
     env: dict[str, str] = field(default_factory=dict)
     package: str | None = None
+    vague: list[str] = field(default_factory=list)  # rules that match any word beside a likely name, not a known shape
     data: Data | None = None
     timeout: int = 900
 
@@ -118,6 +125,7 @@ def parse(text: str) -> Tool:
             assets={k: _asset(v, f"{name} {k}") for k, v in raw["assets"].items()},
             run=raw["run"] if isinstance(raw["run"], dict) else {c: raw["run"] for c in raw["checks"]},  # noqa: C420
             history=raw.get("history"),
+            contents=raw.get("contents"),
             text=raw.get("text"),
             exit=raw["exit"],
             report=raw["report"],
@@ -125,6 +133,7 @@ def parse(text: str) -> Tool:
             files={k: _asset(v, f"{name} {k}") for k, v in raw.get("files", {}).items()},
             env=raw.get("env", {}),
             package=raw.get("package"),
+            vague=raw.get("vague", []),
             data=Data(**raw["data"]) if "data" in raw else None,
             timeout=raw.get("timeout", 900),
         )
@@ -137,7 +146,7 @@ def parse(text: str) -> Tool:
         problems.append("its report needs a known `format`, and `from: stdout` or `from: file`")
     words = [*tool.severity.get("map", {}).values(), *tool.severity.get("rules", {}).values()]
     problems += [f"unknown severity {s}" for s in [*words, tool.severity.get("default")] if s not in SEVERITIES]
-    commands = [*tool.run.values(), tool.history or [], tool.text or []]
+    commands = [*tool.run.values(), tool.history or [], tool.text or [], tool.contents or []]
     for part in [*(p for command in commands for p in command), *tool.env.values()]:
         problems += [f"unknown placeholder {{{p}}}" for p in re.findall(r"\{(\w+)\}", part) if p not in PLACEHOLDERS]
     if problems:

@@ -19,7 +19,7 @@ def main(lists: list[str]) -> int:
             store.install(tool)
         print(f"{tool.name} {tool.version}: {store.problem(tool) or 'ready'}")
         if tool.data:
-            for name in lists:
+            for name in (n for n in lists if n in tool.data.lists):
                 store.refresh(tool.data, name)
                 print(f"the {name} list: ready")
     return 0

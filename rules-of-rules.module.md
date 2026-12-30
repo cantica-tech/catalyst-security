@@ -69,7 +69,9 @@ An agent may propose an entry; it never removes one, nor lets one through.
 A publication is checked in its final form, for the people who receive it,
 and the bytes that were checked are the bytes that are published. A file no
 tool can read makes the check incomplete, unless the settings name its kind
-(`publish.not_read`). The list of terms is itself confidential: it stays in
+(`publish.not_read`). A container image is checked in every architecture and
+every layer, deleted files included; a serious flaw in one of its packages
+stops it when a fix exists, and is listed when none does. The list of terms is itself confidential: it stays in
 the criterion, and a term is only ever named by its number.
 
 ## 9. `rr-SEC-009` The Security Officer answers for it

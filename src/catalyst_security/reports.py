@@ -35,6 +35,9 @@ class Finding:
     tools: set[str]
     line: int = 0
     package: str = ""
+    versions: set[str] = field(default_factory=set)  # of the package
+    vague: bool = False  # a weak sign of a secret in a file others wrote: counted, and stops nothing
+    fixed: set[str] | None = None  # the advisories a newer version fixes; None: the tool does not say
     also: dict[str, set[str]] = field(default_factory=dict)  # an advisory -> its other names
     commit: str = ""  # a secret found in the history: the commit that has it
     marks: set[str] = field(default_factory=set)  # what a later scan recognizes it by, in the files
@@ -47,6 +50,22 @@ class Finding:
         return min(self.rules.values(), key=SEVERITIES.index)
 
     @property
+    def fixable(self) -> str:
+        """The most serious of its rules that a newer version fixes; empty when none is."""
+        known = [s for r, s in self.rules.items() if self.fixed is None or r in self.fixed]
+        return min(known, key=SEVERITIES.index, default="")
+
+    def name_package(self) -> None:
+        """Say in its title which versions have how many vulnerabilities."""
+        n = len(self.rules)
+        self.title = (
+            f"{self.package} {', '.join(sorted(self.versions))}: {n} known vulnerabilit{'ies' if n > 1 else 'y'}"
+        )
+        if self.fixed is not None:
+            some = "" if len(self.fixed) == n == 1 else "all " if len(self.fixed) == n else f"{len(self.fixed)} "
+            self.title += f", {some}fixed in a newer version" if self.fixed else ", no fix yet"
+
+    @property
     def place(self) -> str:
         """Where it is, for a person."""
         if self.package:
@@ -55,7 +74,7 @@ class Finding:
         return f"{where} in commit {self.commit[:12]}" if self.commit and not self.marks else where
 
 
-def betterleaks(report: dict[str, Any]) -> dict[str, Any]:
+def betterleaks(report: dict[str, Any], _check: str) -> dict[str, Any]:
     """A Betterleaks report as SARIF. It changes the format and judges nothing."""
     if (report.get("scan") or {}).get("state") != "complete":
         raise SecurityError("it says it did not finish")
@@ -80,7 +99,7 @@ def betterleaks(report: dict[str, Any]) -> dict[str, Any]:
     return {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "betterleaks"}}, "results": results}]}
 
 
-def ferret(report: dict[str, Any]) -> dict[str, Any]:
+def ferret(report: dict[str, Any], _check: str) -> dict[str, Any]:
     """A Ferret Scan report as SARIF. Its own SARIF has no place for the kind of check that found something."""
     results = []
     for f in report["results"]:
@@ -98,16 +117,65 @@ def ferret(report: dict[str, Any]) -> dict[str, Any]:
     return {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "ferret-scan"}}, "results": results}]}
 
 
-CONVERTERS = {"betterleaks": betterleaks, "ferret": ferret}
+def trivy(report: dict[str, Any], check: str) -> dict[str, Any]:
+    """A Trivy report on an image as SARIF. Its own SARIF does not say which source a system package comes from, nor
+    that the system itself no longer gets fixes, nor that an image does not say how it was built."""
+    if report["SchemaVersion"] != 2 or report["ArtifactType"] != "container_image":
+        raise SecurityError("it is not a report on an image that this version reads")
+    results: list[dict[str, Any]] = []
+
+    def add(rule: str, text: str, path: str, severity: str, **more: Any) -> None:
+        """One result."""
+        where = {"artifactLocation": {"uri": path}}
+        results.append(
+            {
+                "ruleId": rule,
+                "message": {"text": text},
+                "locations": [{"physicalLocation": where}],
+                "properties": {"severity": severity, **more},
+            }
+        )
+
+    parts = report.get("Results") or []
+    system = (report.get("Metadata") or {}).get("OS") or {}
+    if check == "image-build":
+        if not any(r["Class"] == "config" for r in parts):
+            add("no-build-history", "The image does not say how it was built: that was not checked", BUILD, "LOW")
+    else:
+        named = f"{system.get('Family', '')} {system.get('Name', '')}".strip()
+        if system.get("EOSL"):
+            add("end-of-life", f"{named} no longer gets security fixes: build on a newer one", SYSTEM, "HIGH")
+        elif not named:
+            add("unknown-system", "No system this tool knows: only language packages were checked", SYSTEM, "LOW")
+    for part in parts:
+        source = {p.get("ID"): p.get("SrcName") for p in part.get("Packages") or []}
+        path = SYSTEM if part["Class"] == "os-pkgs" else str(part["Target"]).lstrip("/")
+        for v in part.get("Vulnerabilities") or []:
+            package = {
+                "name": source.get(v.get("PkgID")) or v["PkgName"],
+                "version": v["InstalledVersion"],
+                "fixed": bool(v.get("FixedVersion")),
+            }
+            add(v["VulnerabilityID"], "", path, v["Severity"], package=package)
+        for m in part.get("Misconfigurations") or []:
+            if m.get("Status", "FAIL") == "FAIL":
+                add(m["ID"], m["Title"], BUILD, m["Severity"])
+    return {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "trivy"}}, "results": results}]}
+
+
+SYSTEM, BUILD = "system packages", "how it is built"
+"""Where a finding is when no one file of the image holds it."""
+
+CONVERTERS = {"betterleaks": betterleaks, "ferret": ferret, "trivy": trivy}
 """How a report that is not SARIF becomes one."""
 
 
-def _runs(tool: Tool, report: bytes) -> list[dict[str, Any]]:
+def _runs(tool: Tool, check: str, report: bytes) -> list[dict[str, Any]]:
     """The report's runs, refused when any of them says it did not complete."""
     try:
         sarif = json.loads(report)
         if convert := CONVERTERS.get(tool.report["format"]):
-            sarif = convert(sarif)
+            sarif = convert(sarif, check)
         runs = sarif["runs"]
         if sarif["version"] != "2.1.0" or not runs:
             raise SecurityError("its report is not the SARIF this version reads")
@@ -183,8 +251,7 @@ def read(tool: Tool, check: str, report: bytes, target: Path) -> list[Finding]:
     """What `tool` found for `check`, dependencies grouped by lock file and package."""
     out: list[Finding] = []
     packages: dict[tuple[str, str], Finding] = {}
-    versions: dict[tuple[str, str], set[str]] = {}
-    for run in _runs(tool, report):
+    for run in _runs(tool, check, report):
         rules = (run.get("tool") or {}).get("driver", {}).get("rules") or []
         known = {r.get("id"): r for r in rules}
         for result in run["results"]:
@@ -197,8 +264,9 @@ def read(tool: Tool, check: str, report: bytes, target: Path) -> list[Finding]:
             except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
                 raise SecurityError(f"its report has a result without a place or rule ({type(exc).__name__})") from None
             severity = _severity(tool, result, known.get(rule_id, {}), rule_id)
-            if tool.package:
-                named = re.match(tool.package, text)
+            given = (result.get("properties") or {}).get("package")
+            if tool.package or given:
+                named = given or re.match(str(tool.package), text)
                 if not named:
                     raise SecurityError("its report names a dependency in a way its definition does not know")
                 key = (path, named["name"])
@@ -207,9 +275,11 @@ def read(tool: Tool, check: str, report: bytes, target: Path) -> list[Finding]:
                     found = packages[key] = Finding(check, {}, path, "", {tool.name}, package=named["name"])
                     found.marks = {_mark(check, *key)}
                     out.append(found)
-                found.rules[rule_id] = severity
+                found.rules[rule_id] = min(severity, found.rules.get(rule_id, severity), key=SEVERITIES.index)
                 found.also[rule_id] = set(known.get(rule_id, {}).get("deprecatedIds") or ())
-                versions.setdefault(key, set()).add(named["version"])
+                found.versions.add(named["version"])
+                if given:  # one advisory may be fixed for one of its packages only: then there is a fix
+                    found.fixed = (found.fixed or set()) | ({rule_id} if given["fixed"] else set())
                 continue
             extra = result.get("properties") or {}
             # a secret scanner's own words may quote the secret: the rule's name says enough
@@ -219,9 +289,8 @@ def read(tool: Tool, check: str, report: bytes, target: Path) -> list[Finding]:
             commit = str(extra.get("commit") or "")
             value = str(extra.get("value") or "")
             out.append(Finding(check, {rule_id: severity}, path, title, {tool.name}, line, commit=commit, value=value))
-    for key, found in packages.items():
-        n = len(found.rules)
-        found.title = f"{key[1]} {', '.join(sorted(versions[key]))}: {n} known vulnerabilit{'ies' if n > 1 else 'y'}"
+    for found in packages.values():
+        found.name_package()
     return out
 
 
@@ -249,17 +318,24 @@ def published(findings: list[Finding], single: str, label: str) -> list[Finding]
     publication that is one file: its next version has another name and is still the same publication."""
     out: dict[tuple[str, ...], Finding] = {}
     for f in findings:
-        rule = next(iter(f.rules))
+        rule = f.package or next(iter(f.rules))
         apart = "" if f.check in ("terms", "metadata") else f.value or str(f.line)
         key = (f.check, f.path, rule, apart)
         if key in out:
             out[key].tools |= f.tools
+            if f.package:  # the same package in another architecture
+                same = out[key]
+                for r, severity in f.rules.items():
+                    same.rules[r] = min(severity, same.rules.get(r, severity), key=SEVERITIES.index)
+                same.versions |= f.versions
+                same.fixed = (same.fixed or set()) | (f.fixed or set())
+                same.name_package()
         else:
             out[key] = f
     seen: Counter[tuple[str, ...]] = Counter()
     for f in out.values():
         path = f.path.removeprefix(single) if single else f.path
-        where = (label, f.check, path, next(iter(f.rules)))
+        where = (label, f.check, path, f.package or next(iter(f.rules)))
         seen[where] += 1
         f.marks = {f"p:{_mark(*where, seen[where])}"}
     return list(out.values())

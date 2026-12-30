@@ -38,6 +38,7 @@ class Settings:
     due: dict[str, int] = field(default_factory=dict)
     publish: dict[str, list[str]] = field(default_factory=dict)  # audience -> the checks that block for it
     not_read: list[str] = field(default_factory=list)  # file names a publication may have without being read
+    installed: list[str] = field(default_factory=list)  # an image's paths that its system and its packages own
 
     def blocks_new(self, severity: str) -> bool:
         """Whether a finding nobody has decided on blocks at `severity`."""
@@ -119,7 +120,7 @@ def load(tools: dict[str, Tool]) -> Settings:
     use, block, due, publish = (raw.get(k) or {} for k in ("use", "block", "due", "publish"))
     if not all(isinstance(part, dict) for part in (use, block, due, publish)):
         raise SecurityError("security/security.yaml: `use`, `block`, `due` and `publish` each hold named settings")
-    _refuse_unknown(publish, (*AUDIENCES, "not_read"), "security/security.yaml, `publish`")
+    _refuse_unknown(publish, (*AUDIENCES, "not_read", "installed"), "security/security.yaml, `publish`")
     if missing := [a for a in AUDIENCES if a not in publish]:
         raise SecurityError(f"security/security.yaml, `publish`: say what blocks for {', '.join(missing)}")
     for audience in AUDIENCES:
@@ -128,6 +129,9 @@ def load(tools: dict[str, Tool]) -> Settings:
         if "secrets" not in blocking:
             raise SecurityError(f"security/security.yaml, `publish.{audience}`: secrets block for everyone")
     not_read = _names(publish.get("not_read") or [], "security/security.yaml, `publish.not_read`")
+    installed = _names(publish.get("installed") or [], "security/security.yaml, `publish.installed`")
+    if any(not p.strip("*?/. ") for p in installed):
+        raise SecurityError("security/security.yaml, `publish.installed`: an entry that matches everything hides much")
     _refuse_unknown(use, CHECKS, "security/security.yaml, `use`")
     _refuse_unknown(block, ("new", "secrets"), "security/security.yaml, `block`")
     _refuse_unknown(due, SEVERITIES, "security/security.yaml, `due`")
@@ -138,7 +142,9 @@ def load(tools: dict[str, Tool]) -> Settings:
             if name not in tools or check not in tools[name].checks:
                 able = ", ".join(t.name for t in tools.values() if check in t.checks)
                 raise SecurityError(f"security/security.yaml: {name} does not check {check}; one of {able} does")
-    settings = Settings(use, block.get("new", "high"), block.get("secrets", "always"), due, publish, not_read)
+    settings = Settings(
+        use, block.get("new", "high"), block.get("secrets", "always"), due, publish, not_read, installed
+    )
     if settings.new not in (*SEVERITIES, "never"):
         raise SecurityError(f"security/security.yaml: `block.new` is one of {', '.join(SEVERITIES)} or never")
     if settings.secrets not in ("always", "new"):

@@ -11,6 +11,9 @@ use:
   terms: [betterleaks]
   personal-data: [ferret-scan]
   metadata: [ferret-scan]
+  # In a container image: the known vulnerabilities of its packages, and how it is built.
+  image-packages: [trivy]
+  image-build: [trivy]
 
 # What makes a scan exit 2. `new`: a finding with no decision yet, at this severity or worse (critical, high, medium,
 # low, or never). `secrets`: `always`, recorded or not, until a person has decided on it; or `new`, like the others.
@@ -25,10 +28,43 @@ due:
   medium: 90
 
 # What stops a publication, by who receives it: findings of these checks that are critical or high. A black-listed term
-# stops every one. `not_read`: files a publication may have although no tool can read them; any other one it cannot read
+# stops every one, and a package's flaw stops one only when a newer version fixes it. `not_read`: files a publication may have although no tool can read them; any other one it cannot read
 # makes the check incomplete.
 publish:
-  public: [secrets, terms, personal-data, metadata]
-  customers: [secrets, terms]
+  public: [secrets, terms, personal-data, metadata, image-packages]
+  customers: [secrets, terms, image-packages]
   internal: [secrets]
   not_read: ["*.ttf", "*.otf", "*.woff", "*.woff2", "*.eot"]
+  # Where an image keeps its system and its installed packages, not the project's own work. Listed terms and secrets are
+  # looked for there too, but only a secret of a known shape stops the publication: a word like `password` beside a value
+  # is counted. Personal data is not looked for, since it is that of the packages' authors.
+  installed:
+    - "bin/*"
+    - "sbin/*"
+    - "lib/*"
+    - "lib64/*"
+    - "usr/bin/*"
+    - "usr/sbin/*"
+    - "usr/lib/*"
+    - "usr/lib64/*"
+    - "usr/libexec/*"
+    - "usr/share/*"
+    - "usr/include/*"
+    - "usr/local/lib/*"
+    - "usr/local/include/*"
+    - "usr/local/share/*"
+    - "usr/local/bin/python3*"
+    - "usr/local/bin/node"
+    - "etc/ssl/*"
+    - "etc/selinux/*"
+    - "etc/security/*"
+    - "etc/network/*"
+    - "etc/debconf.conf"
+    - "etc/ld.so.cache"
+    - "etc/rpc"
+    - "var/lib/dpkg/*"
+    - "var/log/apt/*"
+    - "var/cache/*"
+    - "*/venv/bin/activate*"
+    - "*/site-packages/*"
+    - "*/node_modules/*"

@@ -30,10 +30,11 @@ Exit codes: `0` complete, nothing blocks; `1` something was not checked; `2` fin
 | Workflows | [zizmor](https://github.com/zizmorcore/zizmor) | GitHub Actions |
 | Personal data, hidden metadata | [Ferret Scan](https://github.com/awslabs/ferret-scan) | What is published |
 | Listed terms, secrets | Betterleaks | What is published |
+| Packages of a container image, how it is built | [Trivy](https://github.com/aquasecurity/trivy) | An image about to be published |
 
 Ferret Scan can also check secrets, instead of Betterleaks or beside it.
 
-**Not there yet:** container images, AI models, a pull-request gate and a daily scan. The red and black lists of models,
+**Not there yet:** AI models, a pull-request gate, and a daily scan of the project and of the images already released. The red and black lists of models,
 packages and licences are not applied either; a scan says it is incomplete while one of them has an entry.
 
 ## Before you publish
@@ -55,6 +56,30 @@ What stops it depends on who receives it (`public`, `customers` or `internal`), 
 file no tool can read, such as a compiled program, makes the check incomplete. It prints a checksum: publish those bytes,
 not a new build. It cannot recognize a trade secret nobody has listed, nor read what a picture shows.
 
+### A container image
+
+```sh
+catalyst security publish-check docker:my-app:1.2 --contents dist/sbom
+catalyst security publish-check image.tar
+```
+
+It takes an image Docker holds, the file `docker save` or a build writes, or an image inside a release's files. Then:
+
+- **every architecture** in it is checked, and one that is missing from the file is said;
+- **every layer** is read. A file that a later layer deletes still reaches whoever pulls the image: its place says so;
+- **known vulnerabilities** in its packages stop it when they are critical or high and a newer version fixes them. Those
+  without a fix are listed. A system that no longer gets fixes stops it too;
+- **how it is built** is listed: running as root, for example. Add `image-build` to `publish` to make it stop;
+- the files of its system and installed packages (`publish.installed`) are searched for secrets and listed terms only. A
+  word like `password` beside a value is counted there and stops nothing;
+- `--contents <folder>` writes the list of what each architecture holds (SBOM, CycloneDX).
+
+It prints the digest a registry will name the image by: push that one, not a new build. Add
+`--refresh` when it says a list is missing or a day old: the list of vulnerabilities is about 160 MB, and 1 GB more for
+an image that holds Java archives.
+Limits: a program copied in without a package manager is not matched to its vulnerabilities, a base image named without
+its digest is not reported, and a layer compressed with zstd is said to be unread.
+
 ## One interface for every tool
 
 The project's setting only chooses, in `security/security.yaml` of its criterion:
@@ -68,6 +93,8 @@ use:
   terms: [betterleaks]
   personal-data: [ferret-scan]
   metadata: [ferret-scan]
+  image-packages: [trivy]
+  image-build: [trivy]
 block: { new: high, secrets: always }
 due: { critical: 7, high: 30, medium: 90 }
 ```

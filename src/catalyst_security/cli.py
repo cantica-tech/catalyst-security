@@ -19,8 +19,20 @@ from datetime import date
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from . import SecurityError, clean, definitions, publication, records, reports, runner, settings, snapshot, store
-from .definitions import CHECKS, PUBLISH_CHECKS, SCAN_CHECKS, SEVERITIES, Tool
+from . import (
+    SecurityError,
+    clean,
+    definitions,
+    images,
+    publication,
+    records,
+    reports,
+    runner,
+    settings,
+    snapshot,
+    store,
+)
+from .definitions import CHECKS, IMAGE_CHECKS, PUBLISH_CHECKS, SCAN_CHECKS, SEVERITIES, Tool
 
 OK, INCOMPLETE, BLOCKED, ASK = 0, 1, 2, 3
 """The exit codes."""
@@ -172,7 +184,7 @@ def _jobs(
             if not wrong and tool.data:
                 old = store.stale_lists(tool.data, store.needed_lists(tool.data, files))
                 if old:
-                    wrong = f"its list for {', '.join(old)} is missing or too old: `catalyst security scan --refresh`"
+                    wrong = f"its list for {', '.join(old)} is missing or too old: run this again with --refresh"
             if wrong:
                 scan.incomplete.append(f"{check}, {name}: {wrong}")
                 scan.unfinished.add(check)
@@ -226,6 +238,7 @@ class Run:
     command: list[str]
     what: str  # what it reads, for a person
     target: Path
+    within: str = ""  # the image `target` is one architecture of
 
 
 def _walls(scan: Scan, base: Path) -> runner.Cage:
@@ -270,13 +283,22 @@ def _execute(
 
 
 # --- publish-check --------------------------------------------------------------
-def _published(source: Path, base: Path, label: str, rules: settings.Settings) -> tuple[Scan, publication.Publication]:
+def _published(
+    source: Path, base: Path, label: str, rules: settings.Settings, args: argparse.Namespace
+) -> tuple[Scan, publication.Publication]:
     """Copy what is about to be published, open it, and have the tools read every part of it."""
     tools, scan, lists = definitions.load(), Scan(), settings.load_lists()
-    pub = publication.take(source, base)
+    pub = publication.take(source, base, rules.installed)
     if not pub.count:
         scan.incomplete.append("there is no file there to publish")
-    jobs = _jobs(rules.use, tools, scan, pub.names, PUBLISH_CHECKS)
+    checks = tuple(c for c in PUBLISH_CHECKS if pub.images or c not in IMAGE_CHECKS)
+    # an image needs the list of its system's vulnerabilities, and those of the archives it holds
+    needed = [*pub.names, *pub.inside, *(["Dockerfile"] if pub.images else [])]
+    if args.refresh:
+        for data in {t.name: t.data for c in checks for t in (tools[n] for n in rules.use[c]) if t.data}.values():
+            for name in store.stale_lists(data, store.needed_lists(data, needed)):
+                store.refresh(data, name)
+    jobs = _jobs(rules.use, tools, scan, needed, checks)
     root = project()
     reader = next((t for _check, t in jobs if t.text), None)
     if reader and reader.text:
@@ -297,15 +319,23 @@ def _published(source: Path, base: Path, label: str, rules: settings.Settings) -
         if check == "terms" and not looked_for:
             scan.done[check] = ["the terms list is empty: nothing was looked for"]
             continue
+        if check in IMAGE_CHECKS:
+            runs += [Run(check, tool, tool.run[check], f"image for {i.platform}", i.layout, i.name) for i in pub.images]
+            continue
         runs.append(Run(check, tool, tool.run[check], "files", pub.files))
+        if pub.system_names and check in ("secrets", "terms"):
+            runs.append(Run(check, tool, tool.run[check], "image's system and packages", pub.system))
         if not tool.text:  # it cannot open a document: it reads the text another tool took out of it
             runs.append(Run(check, tool, tool.run[check], "documents' text and file names", pub.text))
     contacts = settings.load_contacts()
     today = date.today()
     known = 0
-    for _run_done, found in _execute(runs, scan, base, root, looked_for):
+    for ran_as, found in _execute(runs, scan, base, root, looked_for):
         for f in found:
-            f.path = pub.shown(f.path)
+            if f.check == "secrets" and ran_as.target == pub.system:
+                weak = any(fnmatchcase(r, p) for r in f.rules for p in ran_as.tool.vague)
+                f.vague = weak or publication.is_program(pub.system / f.path)
+            f.path = f"{ran_as.within}!/{f.path}" if ran_as.within else pub.shown(f.path)
             rule = next(iter(f.rules))
             if f.check == "terms":
                 colour, _dash, n = rule.partition("-")
@@ -325,9 +355,39 @@ def _published(source: Path, base: Path, label: str, rules: settings.Settings) -
     scan.notes += pub.notes
     scan.unread = [f"{clean(name)}: {why}" for name, why in pub.unread.items()]
     if pub.unread:
-        scan.unfinished |= set(PUBLISH_CHECKS)
+        scan.unfinished |= set(PUBLISH_CHECKS) - set(() if pub.part_missing else IMAGE_CHECKS)
+    if not pub.images:
+        scan.unfinished |= set(IMAGE_CHECKS)
+    if args.contents:
+        _contents(pub, jobs, scan, base, Path(args.contents))
     scan.found = reports.published(scan.found, source.name if source.is_file() else "", label)
+    if args.path.startswith(images.ENGINE):  # the file's name was this program's own
+        for f in scan.found:
+            f.path = f.path.removeprefix(f"{source.name}!/")
+        scan.unread = [u.removeprefix(f"{source.name}!/") for u in scan.unread]
     return scan, pub
+
+
+def _contents(pub: publication.Publication, jobs: list, scan: Scan, base: Path, to: Path) -> None:
+    """Write the list of what each image holds (SBOM), one file for each architecture."""
+    tool = next((t for _check, t in jobs if t.contents), None)
+    if not pub.images or not tool or not tool.contents:
+        scan.incomplete.append("no list of contents was written: there is no image, or no tool here that lists it")
+        return
+    walls = _walls(Scan(), runner.private(base / "contents-walls"))
+    to.mkdir(parents=True, exist_ok=True)
+    for n, image in enumerate(pub.images, 1):
+        own = runner.private(base / f"contents-{n}")
+        ran = runner.run(tool, tool.contents, image.layout, project(), own, "", walls)
+        try:
+            listed = json.loads(ran.report)
+            listed["metadata"]["component"]["name"] = image.name  # the tool names the private folder it was given
+        except (ValueError, KeyError, TypeError):
+            scan.incomplete.append(f"the contents of the image for {image.platform}: {ran.why or 'not a list'}")
+            continue
+        name = f"{image.name.rsplit('/', 1)[-1]}.{image.platform.replace('/', '-')}.{n}.cdx.json"
+        (to / name).write_text(json.dumps(listed, indent=1), encoding="utf-8")
+        scan.notes.append(f"the contents of the image for {image.platform} are listed in {to / name}")
 
 
 def cmd_publish_check(args: argparse.Namespace) -> int:
@@ -338,42 +398,64 @@ def cmd_publish_check(args: argparse.Namespace) -> int:
     audience = args.audience or (target["Audience"].strip().strip("`").lower() if target else "public")
     if target and args.audience and target["Audience"].strip().strip("`").lower() != audience:
         raise SecurityError(f"{target['id']} is for {target['Audience']}, not {audience}: change one of them")
+    engine = args.path.startswith(images.ENGINE)
     source = (root / args.path).resolve()
-    if source.is_dir() and root.resolve().is_relative_to(source):
+    if not engine and source.is_dir() and root.resolve().is_relative_to(source):
         raise SecurityError("give the files that are published (a build's output, a package), not the project itself")
     base = Path(tempfile.mkdtemp(prefix="catalyst-security-"))  # readable by this user only
     try:
-        scan, pub = _published(source, base, target["id"] if target else args.path, rules)
+        if engine:  # what Docker holds is what a push sends
+            source = base / "image.tar"
+            images.save(args.path, source)
+        scan, pub = _published(source, base, target["id"] if target else args.path, rules, args)
     finally:
         shutil.rmtree(base, ignore_errors=True)
     refused = _destination(args.to, scan, today)
 
     def stops(f: reports.Finding) -> bool:
         """What stops a publication for this audience."""
+        if f.vague:
+            return False
         if f.check == "secrets" or (f.check == "terms" and f.severity == "critical"):
             return True
-        return f.check in rules.publish[audience] and f.severity in ("critical", "high")
+        # a flaw nobody can fix yet is listed, with its due date once recorded
+        return f.check in rules.publish[audience] and f.fixable in ("critical", "high")
 
     known = [r for r in records.load() if r.published]
     matches = records.compare(scan.found, known, rules, False, today, stops)
     code = (
         BLOCKED if refused or any(m.blocks for m in matches) else INCOMPLETE if scan.incomplete or scan.unread else OK
     )
-    about = {"audience": audience, "files": pub.count, "sha256": pub.digest, "destination": args.to, "refused": refused}
+    about = {
+        "audience": audience,
+        "files": pub.count,
+        "sha256": "" if engine else pub.digest,
+        "images": [{"platform": i.platform, "digest": i.digest} for i in pub.images],
+        "image_digests": pub.digests,
+        "destination": args.to,
+        "refused": refused,
+    }
     if args.json:
         _print_json(scan, matches, code, {"publication": about})
     else:
         print(
             f"For {audience}: {pub.count} file{'s' * (pub.count != 1)}, {len(pub.names)} with what is inside archives"
         )
-        print(f"sha256 {pub.digest}\n")
+        if pub.digest and not engine:
+            print(f"sha256 {pub.digest}")
+        for i in pub.images:
+            print(f"image for {i.platform} {i.digest}")
+        for digest in pub.digests:
+            print(f"pushed, a registry names it {digest}")
+        print()
         _print(scan, matches, args.details or not os.environ.get("CI"), PUBLISH_CHECKS, refused)
         if code == OK:
             print(
                 "Publish these bytes, not a new build. The tools know patterns and the terms you listed, nothing else."
             )
     if args.record and target:
-        kept = [m for m in matches if m.finding.check != "terms"]  # decided on in the list itself
+        # a term is decided on in the list itself, and a lesser flaw without a fix leaves nothing to decide
+        kept = [m for m in matches if m.finding.check != "terms" and (m.record or not _waiting(m.finding))]
         mine = [r for r in known if r.fields.get("Target", "").strip().strip("`") == target["id"]]
         checked = {c for c in PUBLISH_CHECKS if rules.use[c]} - scan.unfinished
         _keep(args, target, kept, mine, checked, rules, today)
@@ -482,6 +564,12 @@ def _print_json(scan: Scan, matches: list[records.Match], code: int, more: dict 
     )
 
 
+def _waiting(f: reports.Finding) -> bool:
+    """What is counted, not listed one by one: a weak sign of a secret in a file of the system, and a package whose
+    flaws are neither serious nor fixed yet."""
+    return f.vague or (bool(f.package) and not f.fixable and f.severity in ("medium", "low"))
+
+
 def _print(scan: Scan, matches: list[records.Match], details: bool, checks: tuple[str, ...], refused: str = "") -> None:
     """The scan for a person. Without `details` (a build log anyone may read), counts only."""
     for check in checks:
@@ -493,7 +581,10 @@ def _print(scan: Scan, matches: list[records.Match], details: bool, checks: tupl
         print()
     if details:
         lines: dict[tuple[str, str], int] = {}  # alike in one place: said once
+        waiting = [m for m in matches if not m.record and _waiting(m.finding)]
         for m in matches:
+            if m in waiting:
+                continue
             f = m.finding
             about = f"{m.record.id}, {m.state}" if m.record else m.state
             what = f"{'BLOCKS ' if m.blocks else '       '}{f.severity:<8} {clean(f.title)}"
@@ -501,6 +592,13 @@ def _print(scan: Scan, matches: list[records.Match], details: bool, checks: tupl
             lines[what, where] = lines.get((what, where), 0) + 1
         for (what, where), n in lines.items():
             print(f"{what}{f' x{n}' if n > 1 else ''}\n{where}")
+        packages = sum(bool(m.finding.package) for m in waiting)
+        for n, what in (
+            (packages, "packages with medium or low flaws nobody has fixed yet"),
+            (len(waiting) - packages, "weak signs of a secret in files of the system and installed packages"),
+        ):
+            if n:
+                print(f"        and {n} {what} (`--json` lists them)")
     elif matches:
         counts = {s: sum(m.finding.severity == s for m in matches) for s in SEVERITIES}
         print(", ".join(f"{n} {s}" for s, n in counts.items() if n) + " (`--details` shows them: not in a public log)")
@@ -606,7 +704,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="machine-readable output, always with the findings")
     p.add_argument("--as", dest="signer", metavar="USER", help="you, as logged in")
     p = add("publish-check", cmd_publish_check, "check the exact files about to be published")
-    p.add_argument("path", help="the file or folder that is published: a package, a site, a release")
+    p.add_argument(
+        "path", help="what is published: a package, a site, an image's file, or docker:<name> for one in Docker"
+    )
+    p.add_argument("--refresh", action="store_true", help="first download the public lists that are missing or too old")
+    p.add_argument(
+        "--contents", metavar="FOLDER", help="write the list of what each image holds there (SBOM, CycloneDX)"
+    )
     p.add_argument("--audience", choices=settings.AUDIENCES, help="who receives it (default: its target's, or public)")
     p.add_argument("--to", metavar="HOST", help="where it goes, checked against the destinations list")
     p.add_argument("--target", metavar="SCAN-ID", help="its scan target: keeps decisions from one version to the next")

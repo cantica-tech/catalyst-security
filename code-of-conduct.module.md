@@ -74,10 +74,13 @@ When the user enters `/security-publish-check <path> [public|customers|internal]
 
 1. Find what is really published: the built package, site, document or
    release files, never the project itself. Ask who receives it when no
-   `SCAN-` says so, and where it goes.
+   `SCAN-` says so, and where it goes. A container image is `docker:<name>`
+   when Docker holds it, or the file it was saved to: build every architecture
+   first, without pushing.
 2. Run `catalyst security publish-check <path> --audience <audience> [--to
    <host>] [--target <SCAN-id>]`. A target keeps decisions from one version to
-   the next.
+   the next. When it says a public list is missing or too old, run it again
+   with `--refresh`. For an image, offer `--contents <folder>` (its SBOM).
 3. Report what blocks, then what no tool could read. Never repeat a listed
    term, a person's data or a secret: name its place and kind.
 4. Propose for each result: remove it from the source and build again; for an
@@ -85,7 +88,8 @@ When the user enters `/security-publish-check <path> [public|customers|internal]
    term, a decision under `accepted`; else `/security-triage`, after the same
    check with `--record`. Every change to the lists is the user's decision,
    and is recorded in the journal as in `/security-setup`.
-5. Once it exits `0`, publish those same bytes, with the user's explicit yes
+   For a package with a fix, propose the newer version or a newer base image.
+5. Once it exits `0`, publish those same bytes (an image, by the digest shown), with the user's explicit yes
    (L3). A new build is checked again. For a first publication to the public,
    say that a person should look at it too: the tools know patterns and listed
    terms, not every secret.

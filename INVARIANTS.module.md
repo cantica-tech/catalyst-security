@@ -33,3 +33,4 @@ The laws the `security` module adds to catalyst's ten (the kernel's
 | INV-SEC-8 no secret's value is kept, not even hashed | SEC-L3 | `catalyst security`: the tools hide it, the record holds its rule and place |
 | INV-SEC-9 a listed term, a person's data or a secret found in a publication is never shown | SEC-L3 | `catalyst security publish-check`: its kind and place only |
 | INV-SEC-10 beside any module, naming none | L9 | `catalyst module audit`, in this module's CI |
+| INV-SEC-11 an architecture or a layer that is missing or cannot be opened, or a system without fixes, is never a sound image | SEC-L1 | `catalyst security publish-check`: named as not checked (exit `1`), or blocking |

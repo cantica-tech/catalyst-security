@@ -81,8 +81,8 @@ entities:
       Check:
         kind: enum
         required: true
-        values: [Code, Secrets, Dependencies, Workflows, Personal data, Metadata]
-        hint: "exactly one of `Code` / `Secrets` / `Dependencies` / `Workflows`, or in a publication `Secrets` / `Personal data` / `Metadata`"
+        values: [Code, Secrets, Dependencies, Workflows, Personal data, Metadata, Image packages, Image build]
+        hint: "exactly one of `Code` / `Secrets` / `Dependencies` / `Workflows`, or in a publication `Secrets` / `Personal data` / `Metadata` / `Image packages` / `Image build`"
       Severity:
         kind: enum
         required: true
