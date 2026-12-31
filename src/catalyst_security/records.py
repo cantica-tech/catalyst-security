@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 from . import SecurityError, clean
@@ -105,6 +107,26 @@ class Record:
             and self.until is not None
             and today <= self.until <= self.last_day(today) + timedelta(days=1)
         )
+
+    def decision(self) -> str:
+        """Its `Decision` section as written, read from the criterion because `catalyst list` leaves sections out; empty
+        when it cannot be read."""
+        try:
+            file = Path(os.environ["CATALYST_CRITERION"]) / self.fields["file"]
+            text = file.read_text(encoding="utf-8", errors="replace")
+        except (KeyError, OSError):
+            return ""
+        found = re.search(r"^## Decision[ \t]*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+        return found[1].strip() if found else ""
+
+    def reads(self, decision: str, until: date | None) -> bool:
+        """Whether its text already holds `decision`, whatever its status, with `until` as its end when there is one."""
+        return self.decision() == decision and (until is None or self.until == self.due == until)
+
+    def settled(self, state: str, reason: str, until: date | None) -> bool:
+        """Whether this very decision was already made on it in full, on any day."""
+        made = re.fullmatch(rf"{re.escape(state)} on (\S+): .*", self.decision(), re.S)
+        return self.status == state and made is not None and self.reads(f"{state} on {made[1]}: {reason}", until)
 
 
 def load() -> list[Record]:
@@ -281,13 +303,16 @@ def record(match: Match, target: str, settings: Settings, today: date, user: str
         why = "a newer version now fixes it"
     else:
         why = f"a scan reports advisories no decision covers: {', '.join(sorted(match.fresh))}"
-    if reopen:
-        catalyst("status", "set", r.id, "Open", "--intent", why, *_signed(user))
     if r.due and not due:
         due = NONE_YET  # the end of a past decision is no date to fix it by
     changed = {k: v for k, v in {**common, "Due": due}.items() if v != r.fields.get(k, "").strip()}
-    if fields := _fields(changed):
-        catalyst("edit", r.id, *fields, "--intent", why, *_signed(user))
+    writes: list[tuple[str, ...]] = [("edit", r.id, *fields)] if (fields := _fields(changed)) else []
+    if reopen:
+        # These are two commands, and the next scan must finish what an interrupted one left. So the status comes last,
+        # except on a record whose decision holds: with the new advisories written first, it would cover them.
+        writes.insert(0 if r.decided(today) else len(writes), ("status", "set", r.id, "Open"))
+    for write in writes:
+        catalyst(*write, "--intent", why, *_signed(user))
     return r.id
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from dataclasses import replace
 from datetime import date, timedelta
@@ -12,7 +13,7 @@ from pathlib import Path
 import pytest
 from conftest import git
 
-from catalyst_security import SecurityError, definitions, records, reports, runner, settings, snapshot, store
+from catalyst_security import SecurityError, cli, definitions, records, reports, runner, settings, snapshot, store
 from catalyst_security.records import Record
 from catalyst_security.reports import Finding
 
@@ -305,8 +306,95 @@ def test_an_ended_decision_leaves_no_date_nobody_can_meet(monkeypatch) -> None:
     ended = recorded(flaw({"C-1": "critical"}), "Accepted", TODAY - timedelta(days=1), due=TODAY - timedelta(days=1))
     written = Written(monkeypatch)
     assert written.due(flaw({"C-1": "critical"}), ended) == records.NONE_YET
-    assert written.calls[0][:4] == ("status", "set", "FIND-1", "Open")
+    assert [c[0] for c in written.calls] == ["edit", "status"]
+    assert written.calls[-1][:4] == ("status", "set", "FIND-1", "Open")
     assert written.due(flaw({"C-1": "critical"}, "C-1"), ended) == (TODAY + timedelta(days=7)).isoformat()
+
+
+def test_a_reopening_that_was_interrupted_is_finished_by_the_next_scan(monkeypatch) -> None:
+    """Its status comes last, so what is left still reads as closed; but new advisories are never written while the old
+    decision holds, because it would then cover them."""
+    written, found = Written(monkeypatch), flaw({"C-1": "critical"}, "C-1")
+    due = TODAY + timedelta(days=7)
+    assert written.due(found, recorded(found, "Fixed", due=TODAY - timedelta(days=9))) == due.isoformat()
+    assert [c[0] for c in written.calls] == ["edit", "status"]
+    left = recorded(found, "Fixed", due=due)
+    left.fields = {"Due": due.isoformat(), "Severity": "Critical", "Tool": "trivy", "Rule": "C-1", "Place": found.place}
+    left.fields["Fingerprint"] = "m"
+    written.due(found, left)
+    assert [c[:4] for c in written.calls] == [("status", "set", "FIND-1", "Open")]
+
+    accepted = recorded(found, "Accepted", TODAY + timedelta(days=30))
+    written.due(flaw({"C-1": "critical", "C-2": "critical"}, "C-1"), accepted)
+    assert [c[0] for c in written.calls] == ["status", "edit"]
+
+
+class Kept:
+    """Stands in for catalyst with findings in files: like it, it refuses an edit that changes nothing. `stop_after`
+    commands that write, it is killed."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, criterion: Path, *ids: str) -> None:
+        """Take the place of `records.catalyst`, with open findings `ids`."""
+        self.rows = {i: {"id": i, "Status": "Open", "Severity": "High", "file": f"{i}.md"} for i in ids}
+        self.criterion, self.calls, self.stop_after = criterion, [], 99
+        for i in ids:
+            (criterion / f"{i}.md").write_text(
+                f"# {i}\n\n## Decision\n\nWhy.\n\n## Related\n\nNone.\n", encoding="utf-8"
+            )
+        monkeypatch.setenv("CATALYST_CRITERION", str(criterion))
+        monkeypatch.setattr(records, "catalyst", self)
+
+    def __call__(self, *args: str) -> str:
+        """Run one command."""
+        if args[0] == "list":
+            return json.dumps(list(self.rows.values()))
+        if len(self.calls) == self.stop_after:
+            raise KeyboardInterrupt
+        self.calls.append(args)
+        if args[0] == "status":
+            self.rows[args[2]]["Status"] = args[3]
+            return ""
+        row, file = self.rows[args[1]], self.criterion / f"{args[1]}.md"
+        before = (dict(row), file.read_text(encoding="utf-8"))
+        row.update(a.removeprefix("--field=").split("=", 1) for a in args if a.startswith("--field="))
+        said = next(a for a in args if a.startswith("--section=Decision=")).removeprefix("--section=Decision=")
+        text = re.sub(r"(?s)(## Decision\n\n).*?(\n\n## )", lambda m: m[1] + said + m[2], before[1])
+        file.write_text(text, encoding="utf-8")
+        if (row, text) == before:
+            raise SecurityError(f"catalyst edit {args[1]}: already reads so: nothing to edit")
+        return ""
+
+    def states(self) -> list[str]:
+        """Each finding's status."""
+        return [r["Status"] for r in self.rows.values()]
+
+
+@pytest.mark.parametrize("state", ["False positive", "Accepted"])
+@pytest.mark.parametrize("stop_after", [1, 2, 3])
+def test_a_triage_that_was_interrupted_can_be_repeated(
+    tmp_path: Path, monkeypatch, state: str, stop_after: int
+) -> None:
+    """The same words finish it, wherever it stopped, and write nothing twice."""
+    kept = Kept(monkeypatch, tmp_path, "FIND-1", "FIND-2", "FIND-3")
+    until = (date.today() + timedelta(days=30)).isoformat()
+    how = ["--false-positive"] if state == "False positive" else ["--accept", "--until", until]
+    words = ["triage", "FIND-1", "FIND-2", "FIND-3", *how, "--reason", "made up, for this test", "--yes"]
+    kept.stop_after = stop_after
+    assert cli.main(words) != 0
+    assert kept.states() != [state] * 3
+    kept.stop_after = 99
+    assert cli.main(words) == 0
+    assert kept.states() == [state] * 3 and len(kept.calls) == 6
+    assert cli.main(words) == 0 and len(kept.calls) == 6
+
+
+def test_another_decision_on_a_closed_finding_is_still_refused(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Only the very decision that was made may be repeated."""
+    kept = Kept(monkeypatch, tmp_path, "FIND-1")
+    words = ["triage", "FIND-1", "--false-positive", "--yes", "--reason"]
+    assert cli.main([*words, "made up, for this test"]) == 0
+    assert cli.main([*words, "for quite another reason"]) == 1
+    assert "already closed" in capsys.readouterr().err and len(kept.calls) == 2
 
 
 def test_another_secret_never_takes_over_a_decision(tmp_path: Path) -> None:

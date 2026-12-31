@@ -24,6 +24,30 @@ def test_wrong_words_never_exit_as_blocking(deployment: Deployment) -> None:
     assert deployment.run("security", "scan", "nowhere").returncode == 1
 
 
+def test_a_half_done_triage_is_finished_by_repeating_it(deployment: Deployment) -> None:
+    """On the real kernel: one finding is decided, the next has only its decision's text, the last has nothing."""
+    target = json.loads(deployment.ok("list", "SCAN", "--json"))[0]["id"]
+    fields = {"Target": target, "Check": "Code", "Severity": "Low", "Tool": "t", "Rule": "r", "Place": "a.py:1"}
+    ids = []
+    for n in range(3):
+        given = {**fields, "Fingerprint": f"half-done-{n}", "First seen": date.today().isoformat()}
+        said = deployment.ok(
+            "new", "FIND", "--title", f"Made up {n}", *(f"--field={k}={v}" for k, v in given.items()),
+            "--command", "/security-scan", "--tier", "finding", "--json",
+        )  # fmt: skip
+        ids.append(json.loads(said)["id"])
+    reason = "made up, for this test"
+    how = ("--false-positive", "--reason", reason, "--yes")
+    deployment.ok("security", "triage", ids[0], *how)
+    text = f"--section=Decision=False positive on {date.today()}: {reason}"
+    deployment.ok("edit", ids[1], text, "--command", "/security-triage", "--tier", "finding")
+    said = deployment.ok("security", "triage", *ids, *how)
+    assert f"{ids[0]} is already False positive" in said
+    rows = {r["id"]: r["Status"] for r in json.loads(deployment.ok("list", "FIND", "--json"))}
+    assert [rows[i] for i in ids] == ["False positive"] * 3
+    assert "0 error(s)" in deployment.ok("check")
+
+
 def scan(d: Deployment, *args: str, code: int = 0) -> dict:
     """A scan's JSON, with the exit code it must have."""
     done = d.run("security", "scan", "--json", *args)
