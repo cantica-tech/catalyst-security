@@ -22,7 +22,8 @@ block:
   new: high
   secrets: always
 
-# Days to fix a finding, from the day it is first seen. A severity left out has no due date.
+# Days to fix a finding, from the day it is first seen. A severity left out has no due date. In a container image, a
+# package's flaw that no newer version fixes has none either: its days start when a fix appears.
 due:
   critical: 7
   high: 30

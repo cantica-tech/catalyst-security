@@ -19,7 +19,7 @@ open-source, tools check what a project produces. It contains no scanner of its 
 | `catalyst security watch [--record]` | The daily check: the project and the images already released, with today's lists |
 | `catalyst security released [--end <version>]` | Lists the released images `watch` checks, or ends one's support |
 | `catalyst security findings` | Lists the recorded findings, most severe first |
-| `catalyst security triage <id> …` | Records a person's decision on one or several: accept until a date, or not a real problem |
+| `catalyst security triage <id> …` | Records a person's decision on one or several: accept until a date (at most 90 days away when critical or high, a year otherwise; renewable), or not a real problem |
 | `catalyst security models` | Lists the AI models the project names, and whether each may be used here |
 | `catalyst security tools` | Shows the tools of each check, and whether each works here |
 | `catalyst security lists` | Shows the red and black lists |
@@ -129,7 +129,8 @@ had a problem makes that problem the pull request's. The gate records nothing.
 
 New flaws are found in code that did not change. `catalyst security watch` downloads today's lists, checks the project
 and its whole history, then every image already released. It says what changed since the last record, which findings are
-overdue, and which decisions end within 14 days. With `--record`, it also keeps what it finds.
+overdue, and which decisions end within 14 days. With `--record`, it also keeps what it finds. A flaw in an image that no
+newer version fixes has no due date; its days start when a fix appears, and the check then says `fix available`.
 
 For an image to be watched, keep the list of what it holds when you publish it:
 

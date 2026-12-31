@@ -19,6 +19,13 @@ from .settings import Settings
 ASK = 3
 """catalyst is asking a person."""
 
+ACCEPT_DAYS = {"critical": 90, "high": 90, "medium": 365, "low": 365}
+"""The longest a risk is accepted for at once, by severity. It may be renewed any number of times: each time, a person
+looks at it again."""
+
+NONE_YET = "*(none yet)*"
+"""How catalyst writes a field that is empty."""
+
 
 class Asking(Exception):  # noqa: N818 - not an error: exit code 3
     """catalyst asked something: what it said is passed on, with its exit code."""
@@ -86,10 +93,17 @@ class Record:
         """Whether it was found in a publication, not in the project's files."""
         return any(m.startswith("p:") for m in self.marks)
 
+    def last_day(self, today: date) -> date:
+        """The latest end date its risk may be accepted until, when it is decided on today."""
+        return today + timedelta(days=ACCEPT_DAYS.get(self.severity, min(ACCEPT_DAYS.values())))
+
     def decided(self, today: date) -> bool:
-        """Whether a person's decision covers it today: a false positive, or a risk accepted and not yet ended."""
+        """Whether a person's decision covers it today: a false positive, or a risk accepted, not yet ended, and not
+        for longer than allowed. The day more is for a build machine whose clock is still on the day before."""
         return self.status == "False positive" or (
-            self.status == "Accepted" and self.until is not None and self.until >= today
+            self.status == "Accepted"
+            and self.until is not None
+            and today <= self.until <= self.last_day(today) + timedelta(days=1)
         )
 
 
@@ -126,17 +140,21 @@ class Match:
     fresh: dict[str, str] = field(default_factory=dict)  # its rules no record covers yet
     blocks: bool = False
     before: bool = False  # it was there before the pull request
+    sooner: str = ""  # the due date its open record gets, because a newer version now fixes it
 
     @property
     def state(self) -> str:
-        """`new`, `back` (it was fixed), `changed` (new advisories), or the record's own state."""
+        """`new`, `back` (it was fixed), `changed` (new advisories), `fix available` (since it was recorded), or the
+        record's own state."""
         if self.before and (self.record is None or self.record.status == "Fixed"):
             return "there before"
         if self.record is None:
             return "new"
         if self.record.status == "Fixed":
             return "back"
-        return "changed" if self.fresh else self.record.status.lower()
+        if self.fresh:
+            return "changed"
+        return "fix available" if self.sooner else self.record.status.lower()
 
 
 def _same(f: Finding, r: Record, history_read: bool) -> bool:
@@ -176,6 +194,9 @@ def compare(
             # one rule per finding outside dependencies; two tools may name it differently, so only packages compare
             known = {k for k in f.rules if ({k} | f.also.get(k, set())) & record.rules}
             match.fresh = {k: v for k, v in f.rules.items() if k not in known} if f.package else {}
+            if record.status == "Open" and f.fixed:
+                due = _due(f, settings, today)
+                match.sooner = due if due and (record.due is None or due < record.due.isoformat()) else ""
         if record and record.decided(today) and not match.fresh:
             match.blocks = False
         elif stops:
@@ -191,9 +212,10 @@ def compare(
     return sorted(out, key=lambda m: (not m.blocks, SEVERITIES.index(m.finding.severity), order[id(m.finding)]))
 
 
-def _due(severity: str, settings: Settings, today: date) -> str:
-    """The date a finding first seen today is to be fixed by; empty when its severity has none."""
-    days = settings.due.get(severity)
+def _due(f: Finding, settings: Settings, today: date) -> str:
+    """The date a finding is to be fixed by, counted from today; empty when its severity has none, or when it is a
+    package's flaw that no newer version fixes yet: nobody could meet it."""
+    days = settings.due.get(f.fixable)
     return "" if days is None else (today + timedelta(days=days)).isoformat()
 
 
@@ -234,8 +256,9 @@ def record(match: Match, target: str, settings: Settings, today: date, user: str
             **common,
             "First seen": today.isoformat(),
         }
-        values["Due"] = _due(f.severity, settings, today)
-        title = clean(f"{f.title} in {f.path}", 110).replace("|", "/").replace("`", "'")
+        values["Due"] = _due(f, settings, today)
+        # the title stays when a fix appears, so it does not say that there is none
+        title = clean(f"{f.title.removesuffix(', no fix yet')} in {f.path}", 110).replace("|", "/").replace("`", "'")
         said = catalyst(
             "new", "FIND", f"--title={title}", *_fields(values), "--intent", f"{", ".join(sorted(f.tools))} reported it in a scan of the project",
             "--json", *_signed(user),
@@ -243,19 +266,25 @@ def record(match: Match, target: str, settings: Settings, today: date, user: str
         return str(json.loads(said).get("id", "?"))
     ended = r.status == "Accepted" and not r.decided(today)
     reopen = r.status == "Fixed" or ended or (match.fresh and r.status != "Open")
-    if not reopen and not match.fresh:
+    if not reopen and not match.fresh and not match.sooner:
         return None
-    due = _due(min((match.fresh or f.rules).values(), key=SEVERITIES.index), settings, today)
+    due = _due(f, settings, today)
     if r.status == "Open" and r.due and (not due or r.due.isoformat() < due):
         due = r.due.isoformat()  # a new advisory never gives more time
     if r.status == "Fixed":
         why = "a scan reports it again after it was fixed"
     elif ended:
         why = f"the risk was accepted until {r.until}, and a scan still reports it"
+        if r.until and r.until >= today:
+            why = f"the risk was accepted until {r.until}, later than {r.last_day(today)}, the latest allowed"
+    elif not match.fresh:
+        why = "a newer version now fixes it"
     else:
         why = f"a scan reports advisories no decision covers: {', '.join(sorted(match.fresh))}"
     if reopen:
         catalyst("status", "set", r.id, "Open", "--intent", why, *_signed(user))
+    if r.due and not due:
+        due = NONE_YET  # the end of a past decision is no date to fix it by
     changed = {k: v for k, v in {**common, "Due": due}.items() if v != r.fields.get(k, "").strip()}
     if fields := _fields(changed):
         catalyst("edit", r.id, *fields, "--intent", why, *_signed(user))

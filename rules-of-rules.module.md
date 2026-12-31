@@ -41,7 +41,9 @@ it, never by hand.
 ## 4. `rr-SEC-004` Only a person decides that a problem may stay
 
 `Accepted` needs a reason and an end date; after it, the finding is open
-again. `False positive` needs a reason. A decision on a dependency covers the
+again. The end is at most 90 days away for a critical or high finding, and a
+year for the others; a person may accept it again as often as needed, looking
+at it each time. `False positive` needs a reason. A decision on a dependency covers the
 advisories known that day: a new one reopens it. An agent may propose either,
 with its reasons, and records it only once the person has decided.
 
@@ -49,7 +51,9 @@ with its reasons, and records it only once the person has decided.
 
 A new finding as serious as `block.new`, and any secret nobody has decided
 on, blocks. A finding already recorded is listed with its due date, and is
-overdue after it. Recording a finding is not a decision to live with it.
+overdue after it. Recording a finding is not a decision to live with it. A
+flaw in an image's package that no newer version fixes has no due date until a
+fix appears: nobody could meet one.
 
 ## 6. `rr-SEC-006` A leaked secret is replaced, not only removed
 

@@ -655,7 +655,8 @@ def cmd_watch(args: argparse.Namespace) -> int:
         more = {"overdue": [r.id for r in late], "ending": [r.id for r in ending]}
         _print_json(scan, everything, code, more)
     else:
-        changed = [m for m in everything if m.blocks or m.state in ("new", "back", "changed")]
+        news = ("new", "back", "changed", "fix available")
+        changed = [m for m in everything if m.blocks or m.state in news]
         _print(scan, changed, details, (*SCAN_CHECKS, released.CHECK), known=len(everything) - len(changed))
         if len(changed) < len(everything):
             print(f"Already known: {_older([m for m in everything if m not in changed])}.")
@@ -737,6 +738,9 @@ def cmd_triage(args: argparse.Namespace) -> int:
     until = records.day(args.until or "")
     if args.accept and (until is None or until <= today):
         raise SecurityError("an accepted risk needs its end: --until YYYY-MM-DD, after today")
+    if until and (long := [r for r in rows if until > r.last_day(today)]):
+        most = "; ".join(f"{r.id} ({r.severity}) until {r.last_day(today)}" for r in long)
+        raise SecurityError(f"accepted for too long. At most: {most}. A person may accept it again then")
     if not args.accept and args.until:
         raise SecurityError("--until goes with --accept")
     if closed := [r.id for r in rows if r.status not in ("Open", "Accepted")]:
@@ -835,7 +839,11 @@ def parser() -> argparse.ArgumentParser:
     what = p.add_mutually_exclusive_group(required=True)
     what.add_argument("--accept", action="store_true", help="the risk is accepted, until a date")
     what.add_argument("--false-positive", action="store_true", help="it is not a real problem")
-    p.add_argument("--until", metavar="YYYY-MM-DD", help="with --accept, when the risk is decided on again")
+    p.add_argument(
+        "--until",
+        metavar="YYYY-MM-DD",
+        help="with --accept, when the risk is decided on again: at most 90 days for critical and high, a year for others",
+    )
     p.add_argument("--reason", help="why, kept with the finding")
     p.add_argument("--yes", action="store_true", help="the person has decided")
     p.add_argument("--as", dest="signer", metavar="USER", help="you, as logged in")

@@ -253,6 +253,62 @@ def test_a_decision_does_not_cover_a_later_advisory_but_knows_its_other_names() 
     assert not renamed.blocks and not renamed.fresh
 
 
+@pytest.mark.parametrize(("severity", "days"), [("critical", 90), ("high", 90), ("medium", 365), ("low", 365)])
+def test_a_risk_accepted_for_too_long_is_not_accepted(severity: str, days: int) -> None:
+    """However the date was written; the day more is for a machine whose clock is on the day before."""
+    f = Finding("secrets", {"r": severity}, "a", "t", {"x"}, marks={"m"})
+    until = {n: recorded(f, "Accepted", TODAY + timedelta(days=n)) for n in (days, days + 1, days + 2)}
+    assert until[days].last_day(TODAY) == TODAY + timedelta(days=days)
+    assert [judged(f, r).blocks for r in until.values()] == [False, False, True]
+
+
+def flaw(rules: dict[str, str], *fixed: str) -> Finding:
+    """An image's package with these flaws, some of them fixed in a newer version."""
+    f = Finding("image-packages", rules, "p", "", {"trivy"}, package="p", versions={"1"}, fixed=set(fixed), marks={"m"})
+    f.name_package()
+    return f
+
+
+class Written:
+    """Stands in for catalyst, and keeps what was asked of it."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Take the place of `records.catalyst`."""
+        self.calls: list[tuple[str, ...]] = []
+        monkeypatch.setattr(records, "catalyst", lambda *a: self.calls.append(a) or '{"id": "FIND-1"}')
+
+    def due(self, f: Finding, *known: Record, today: date = TODAY) -> str | None:
+        """The due date recording `f` writes; None when it writes none."""
+        self.calls.clear()
+        match = records.compare([f], list(known), RULES, False, today)[0]
+        records.record(match, "SCAN-1", RULES, today, None)
+        said = [a.removeprefix("--field=Due=") for c in self.calls for a in c if a.startswith("--field=Due=")]
+        return said[0] if said else None
+
+
+def test_a_flaw_is_due_from_the_day_a_fix_exists(monkeypatch) -> None:
+    """None while nobody can fix it; then its days start, once, and a later fix of a worse flaw only shortens them."""
+    written, both = Written(monkeypatch), {"C-1": "critical", "H-1": "high"}
+    week, month = (TODAY + timedelta(days=n) for n in (7, 30))
+    assert written.due(flaw(both)) is None and "no fix" not in str(written.calls)
+    assert written.due(flaw(both), recorded(flaw(both))) is None and not written.calls
+    assert written.due(flaw(both, "H-1")) == month.isoformat()  # new, and only the high one can be fixed
+    assert judged(flaw(both, "H-1"), recorded(flaw(both))).state == "fix available"
+    assert written.due(flaw(both, "H-1"), recorded(flaw(both))) == month.isoformat()
+    since = recorded(flaw(both), due=month)
+    assert written.due(flaw(both, "H-1"), since, today=TODAY + timedelta(days=5)) is None and not written.calls
+    assert written.due(flaw(both, "H-1", "C-1"), since) == week.isoformat()
+
+
+def test_an_ended_decision_leaves_no_date_nobody_can_meet(monkeypatch) -> None:
+    """The finding is open again, and due only if it can be fixed."""
+    ended = recorded(flaw({"C-1": "critical"}), "Accepted", TODAY - timedelta(days=1), due=TODAY - timedelta(days=1))
+    written = Written(monkeypatch)
+    assert written.due(flaw({"C-1": "critical"}), ended) == records.NONE_YET
+    assert written.calls[0][:4] == ("status", "set", "FIND-1", "Open")
+    assert written.due(flaw({"C-1": "critical"}, "C-1"), ended) == (TODAY + timedelta(days=7)).isoformat()
+
+
 def test_another_secret_never_takes_over_a_decision(tmp_path: Path) -> None:
     """A second secret put before an accepted one in the same file blocks, whichever comes first."""
     old = leaks(tmp_path, leak("a", 1, "v1"), leak("a", 1, "v1", "c1"))[0]

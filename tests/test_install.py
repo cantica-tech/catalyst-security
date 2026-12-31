@@ -52,6 +52,9 @@ def test_a_finding_lives_and_ends(life: Deployment) -> None:
     assert fake_secret() not in "".join(p.read_text() for p in (life.criterion / "findings").rglob("*.md"))
     find = recorded[0]["record"]
 
+    late = (date.today() + timedelta(days=91)).isoformat()
+    refused = life.run("security", "triage", find, "--accept", "--until", late, "--reason", "too long, for this test", "--yes")  # fmt: skip
+    assert refused.returncode == 1 and "too long" in refused.stderr + refused.stdout
     until = (date.today() + timedelta(days=30)).isoformat()
     accept = ("security", "triage", find, "--accept", "--until", until, "--reason", "a made-up key, for this test")
     assert life.run(*accept).returncode == 3 and scan(life, code=2)

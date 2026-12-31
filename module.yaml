@@ -110,10 +110,10 @@ entities:
         hint: "YYYY-MM-DD: the first scan that reported it"
       Due:
         kind: date
-        hint: "YYYY-MM-DD: when it is to be fixed by, or decided on again once accepted"
+        hint: "YYYY-MM-DD: when it is to be fixed by, or decided on again once accepted; empty while no newer version of an image's package fixes it"
       Accepted until:
         kind: date
-        hint: "YYYY-MM-DD: when an accepted risk ends; the finding blocks again after it"
+        hint: "YYYY-MM-DD: when an accepted risk ends, at most 90 days away when critical or high, a year otherwise; the finding blocks again after it"
     states: [Open, Accepted, Fixed, "False positive"]
     initial: Open
     closed: [Fixed, "False positive"]

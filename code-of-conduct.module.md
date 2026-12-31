@@ -124,8 +124,8 @@ When the user enters `/security-watch`:
 
 1. Run `catalyst security watch`. It downloads the public lists that are
    missing or too old, and sends nothing about the project.
-2. Report what is new or came back, what is overdue, the decisions that end
-   soon, then what was not checked. For a released image, name its version:
+2. Report what is new or came back, what now has a fix, what is overdue, the
+   decisions that end soon, then what was not checked. For a released image, name its version:
    the fix is a new release, not a change to that one.
 3. Ask whether to record it. Once they agree, run it again with `--record
    --as <signer>`.
@@ -143,4 +143,5 @@ When the user enters `/security-triage <FIND-id>`:
 3. For the last two, run `catalyst security triage <FIND-id> --accept --until
    <YYYY-MM-DD> --reason "<why>"`, or `--false-positive --reason "<why>"`. It
    shows the decision and exits `3`: run it again with `--yes --as <signer>`
-   only once the user has confirmed it.
+   only once the user has confirmed it. A risk is accepted for at most 90 days
+   when critical or high, a year otherwise; renewing it is a new decision.

@@ -27,7 +27,7 @@ The laws the `security` module adds to catalyst's ten (the kernel's
 | INV-SEC-2 black wins over every decision; red waits for one | SEC-L2 | `catalyst security`: the tools list before a tool runs; `models` in every scan; `packages` and `licences` make a scan incomplete until this module checks them; `terms` and `destinations` in `publish-check` |
 | INV-SEC-3 an exit code a definition does not list, a missing report, a missing tool or an old vulnerability list is an incomplete scan | SEC-L1 | `catalyst security scan` (exit `1`) |
 | INV-SEC-4 a tool is the file its definition pins | SEC-L1 | `catalyst security`: its SHA-256, at installation and before each scan |
-| INV-SEC-5 an accepted finding has its end date and its reason | SEC-L2 | the `Accepted` guard (`section_written: Decision`, `holds`), `catalyst security triage` |
+| INV-SEC-5 an accepted finding has its reason and its end date, at most 90 days away when critical or high, a year otherwise | SEC-L2 | the `Accepted` guard (`section_written: Decision`, `holds`); `catalyst security triage`; every scan, where a later date does not count |
 | INV-SEC-6 a decision covers the advisories it was made on, and no later one | SEC-L2 | `catalyst security scan`: a new advisory reopens the finding |
 | INV-SEC-7 a finding past its date is overdue | L1 | `due: Due`: `catalyst inbox`, `catalyst check` |
 | INV-SEC-8 no secret's value is kept, not even hashed | SEC-L3 | `catalyst security`: the tools hide it, the record holds its rule and place |
