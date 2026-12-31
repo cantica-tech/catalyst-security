@@ -1,0 +1,33 @@
+# What this project refuses. `black`: never, whatever anyone decided. `red`: not without a person's decision, written
+# under `accepted` with a reason and an end date, at most a year away: a later one does not count. It may be renewed.
+# Entries may use `*`. Example:
+#
+#   tools:
+#     black: ["some-scanner"]
+#     red: ["ferret-scan"]
+#     accepted:
+#       - { entry: "ferret-scan", reason: "tried on a copy first", until: 2027-03-31 }
+#
+# This version applies `tools`, `models`, `terms` and `destinations`. It reads the others too, and a scan says it is
+# incomplete while one of them has an entry, rather than calling the project clean.
+tools: {}
+
+# The AI models the project may name in its files. Once `allowed` has an entry, any other model is red (or say
+# `unlisted: black`). What this machine's administrators refuse Claude Code is refused too, whatever this says. Example:
+#
+#   models:
+#     allowed: ["claude-*", "text-embedding-3-*"]
+#     black: ["*-preview"]
+models: {}
+packages: {}
+licences: {}
+
+# Looked for in every publication, whatever their case: names of customers, of products not announced yet. This list is
+# itself confidential: it stays in the criterion, and no message ever prints a term, only its number here.
+terms: {}
+
+# Where a publication may go: the host of `catalyst security publish-check --to <host>`.
+destinations: {}
+
+# Addresses, numbers and names this project publishes on purpose. They are not reported as personal data.
+contacts: ["*@example.com", "*@example.org", "git@github.com"]

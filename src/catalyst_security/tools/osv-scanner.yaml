@@ -1,0 +1,48 @@
+# OSV-Scanner: the versions in lock files, against the public list of known vulnerabilities, read from this machine.
+tool: osv-scanner
+summary: known vulnerabilities in the dependencies a lock file names
+home: https://github.com/google/osv-scanner
+licence: Apache-2.0
+checks: [dependencies]
+version: 2.8.1
+assets:
+  darwin-amd64:
+    url: https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_darwin_amd64
+    sha256: a4c9f489224ef5e0696fb7bb4d85bacdf24b668107af0c072f91298d68662c45
+  darwin-arm64:
+    url: https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_darwin_arm64
+    sha256: 93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5
+  linux-amd64:
+    url: https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
+    sha256: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
+  linux-arm64:
+    url: https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_arm64
+    sha256: 883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc
+  windows-amd64:
+    url: https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_windows_amd64.exe
+    sha256: aa70d283726977941ff7a0f227601f763b359b68d81f24e8514e7fe7b90809af
+# {empty} replaces the project's osv-scanner.toml, which could hide a vulnerability without anyone deciding so.
+run: ["{tool}", scan, source, --offline, --config, "{empty}", --no-ignore, --format, sarif, --recursive, "{target}"]
+exit: {0: done, 1: done, 128: nothing}
+report: {format: sarif, from: stdout}
+env: {OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY: "{data}"}
+severity: {from: security-severity, rules: {"MAL-*": critical}, default: medium}
+package: "^Package '(?P<name>.+)@(?P<version>[^@']*)' is vulnerable to '(?P<rule>[^']+)'"
+# Each list is downloaded whole, so no request says which packages the project uses; only which lists it needs.
+data:
+  name: osv
+  max_age_hours: 24
+  url: https://osv-vulnerabilities.storage.googleapis.com/{list}/all.zip
+  path: osv-scalibr/{list}/all.zip
+  lists:
+    PyPI: [uv.lock, poetry.lock, pdm.lock, pylock.toml, Pipfile.lock, "requirements*.txt"]
+    npm: [package-lock.json, npm-shrinkwrap.json, yarn.lock, pnpm-lock.yaml, bun.lock]
+    GitHub Actions: [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+    Go: [go.mod]
+    crates.io: [Cargo.lock]
+    Maven: [pom.xml, gradle.lockfile, buildscript-gradle.lockfile]
+    RubyGems: [Gemfile.lock]
+    Packagist: [composer.lock]
+    NuGet: [packages.lock.json, packages.config, "*.deps.json"]
+    Pub: [pubspec.lock]
+    Hex: [mix.lock]

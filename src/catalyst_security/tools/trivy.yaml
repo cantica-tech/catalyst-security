@@ -1,0 +1,51 @@
+# Trivy: what a container image holds and how it was built, one architecture at a time.
+# Its releases were tampered with for a short time in March 2026. The one pinned here is of December 2026, and carries a
+# signed statement that the project's own release workflow built it (`gh attestation verify`).
+tool: trivy
+summary: known vulnerabilities in a container image's packages, and unsafe ways of building it
+home: https://github.com/aquasecurity/trivy
+licence: Apache-2.0
+checks: [image-packages, image-build]
+version: 0.77.0
+assets:
+  darwin-amd64:
+    url: https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_macOS-64bit.tar.gz
+    sha256: 80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7
+    member: trivy
+  darwin-arm64:
+    url: https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_macOS-ARM64.tar.gz
+    sha256: 83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5
+    member: trivy
+  linux-amd64:
+    url: https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+    sha256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+    member: trivy
+  linux-arm64:
+    url: https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-ARM64.tar.gz
+    sha256: fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
+    member: trivy
+  windows-amd64:
+    url: https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_windows-64bit.zip
+    sha256: a9edb7f1fa8cc1617368dc9012a949448f37e0649f3995028bf15d0915115ceb
+    member: trivy.exe
+# {empty} replaces the user's or project's ignore file and settings. Nothing is updated or looked up online.
+run:
+  image-packages: ["{tool}", image, --config, "{empty}", --ignorefile, "{empty}", --cache-dir, "{data}", --cache-backend, memory, --skip-db-update, --skip-java-db-update, --skip-vex-repo-update, --offline-scan, --disable-telemetry, --skip-version-check, --quiet, --scanners, vuln, --format, json, --output, "{report}", --input, "{target}"]
+  image-build: ["{tool}", image, --config, "{empty}", --ignorefile, "{empty}", --cache-dir, "{scratch}", --cache-backend, memory, --skip-check-update, --offline-scan, --disable-telemetry, --skip-version-check, --quiet, --scanners, "", --image-config-scanners, misconfig, --format, json, --output, "{report}", --input, "{target}"]
+contents: ["{tool}", image, --config, "{empty}", --cache-dir, "{data}", --cache-backend, memory, --skip-db-update, --skip-java-db-update, --offline-scan, --disable-telemetry, --skip-version-check, --quiet, --format, cyclonedx, --output, "{report}", --input, "{target}"]
+# The same flaws as the image itself gives, from the list of its contents kept when it was published.
+released: ["{tool}", sbom, --config, "{empty}", --ignorefile, "{empty}", --cache-dir, "{data}", --cache-backend, memory, --skip-db-update, --skip-java-db-update, --skip-vex-repo-update, --offline-scan, --disable-telemetry, --skip-version-check, --quiet, --scanners, vuln, --format, json, --output, "{report}", "{target}"]
+exit: {0: done}
+report: {format: trivy, from: file, name: report.json}
+severity: {from: "property:severity", map: {critical: critical, high: high, medium: medium, low: low}, default: medium}
+# The java-db list is large (1 GB) and needed only for an image that holds Java archives.
+data:
+  name: trivy
+  registry: true
+  max_age_hours: 24
+  url: https://mirror.gcr.io/v2/aquasec/trivy-{list}/manifests/{tag}
+  tags: {db: 2, java-db: 1}
+  path: "{list}/metadata.json"
+  lists:
+    db: [Dockerfile, "Dockerfile.*", "*.Dockerfile", Containerfile]
+    java-db: ["*.jar", "*.war", "*.ear"]

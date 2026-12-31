@@ -1,0 +1,24 @@
+# catalyst project file: names this project's criterion ($HOME/.catalyst/projects/<name>/criterion). Never a path.
+format = "1.0-rc"
+
+[project]
+name = "catalyst-security"
+created = "2026-12-30"
+created_by = "Olivier Steck"
+updated = "2026-12-30"
+
+[catalyst]
+kernel = "0.142.0"
+module = "software-engineering"
+agent = "claude-code"
+
+[criterion]
+url = "git@github.com:cantica-tech/catalyst-security-criterion.git"
+branch = "criterion"
+provider = "github"
+
+[product]
+provider = "github"
+
+[journal]
+since = "65b110bf23fbaa97704c59147bd142b5cea311b1"

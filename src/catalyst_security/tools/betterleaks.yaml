@@ -1,0 +1,40 @@
+# Betterleaks: known shapes of passwords, keys and tokens, in the files and in the whole git history.
+tool: betterleaks
+summary: passwords, keys and tokens in the files and in the git history; listed terms in a publication
+home: https://github.com/betterleaks/betterleaks
+licence: MIT
+checks: [secrets, terms]
+version: 2.0.3
+assets:
+  darwin-amd64:
+    url: https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_darwin_x64.tar.gz
+    sha256: 3a6dd8b2ccef0d6afedb5cffa32b5fcdafd19dda249f4df6a7366ab3f3c364a4
+    member: betterleaks
+  darwin-arm64:
+    url: https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_darwin_arm64.tar.gz
+    sha256: 66b4ee570aeb0a8183503c89f39c5f619a526756ddc07ceaf67e7903754b7fce
+    member: betterleaks
+  linux-amd64:
+    url: https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz
+    sha256: 08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac
+    member: betterleaks
+  linux-arm64:
+    url: https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_arm64.tar.gz
+    sha256: 8790663ed57553f56aa8b750773c745fc900a5bf88055a224317fea37f096927
+    member: betterleaks
+  windows-amd64:
+    url: https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_windows_x64.zip
+    sha256: 16a54819cfa171e42f71ff2814ae88c4bd6d29761b53d2c62b0d0b50f059b2f6
+    member: betterleaks.exe
+# {key} is random and thrown away after the scan: it tells two copies of one secret apart from two secrets.
+# {terms} is a configuration made from the project's own list of terms, in the scan's private folder.
+run:
+  secrets: ["{tool}", auto, "{target}", --redact=100, --no-allow-signatures, "--hmac-key={key}", --silent, -o, "{report}"]
+  terms: ["{tool}", auto, "{target}", --config, "{terms}", --redact=100, --no-allow-signatures, --silent, -o, "{report}"]
+history: ["{tool}", git, "{repo}", --redact=100, --no-allow-signatures, "--hmac-key={key}", --silent, -o, "{report}"]
+commits: ["{tool}", git, "{repo}", --commit-list-file, "{commits}", --redact=100, --no-allow-signatures, "--hmac-key={key}", --silent, -o, "{report}"]
+exit: {0: done, 1: done}
+report: {format: betterleaks, from: file, name: report.json}
+# These match a value beside a word such as `password`; the other rules know a secret's own shape.
+vague: ["generic-*"]
+severity: {from: "property:confidence", map: {high: critical, medium: high, low: medium}, default: high}
