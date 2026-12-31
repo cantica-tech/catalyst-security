@@ -24,7 +24,7 @@ The laws the `security` module adds to catalyst's ten (the kernel's
 | Invariant | Law | Enforced by |
 |---|---|---|
 | INV-SEC-1 the project's settings choose among the module's tools, and never hold a command | SEC-L1 | `catalyst security`: the definitions are in its program; an unknown name or key stops it |
-| INV-SEC-2 black wins over every decision; red waits for one | SEC-L2 | `catalyst security`: the tools list before a tool runs; `models` in every scan; `packages` and `licences` make a scan incomplete until this module checks them; `terms` and `destinations` in `publish-check` |
+| INV-SEC-2 black wins over every decision; red waits for one, for at most a year at once | SEC-L2 | `catalyst security`: the tools list before a tool runs; `models` in every scan; `packages` and `licences` make a scan incomplete until this module checks them; `terms` and `destinations` in `publish-check` |
 | INV-SEC-3 an exit code a definition does not list, a missing report, a missing tool or an old vulnerability list is an incomplete scan | SEC-L1 | `catalyst security scan` (exit `1`) |
 | INV-SEC-4 a tool is the file its definition pins | SEC-L1 | `catalyst security`: its SHA-256, at installation and before each scan |
 | INV-SEC-5 an accepted finding has its reason and its end date, at most 90 days away when critical or high, a year otherwise | SEC-L2 | the `Accepted` guard (`section_written: Decision`, `holds`); `catalyst security triage`; every scan, where a later date does not count |

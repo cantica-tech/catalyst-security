@@ -65,7 +65,8 @@ finding is `False positive`, its reason saying when the secret was revoked.
 ## 7. `rr-SEC-007` Black and red
 
 What is on a black list is never used: the entry itself must change. What is
-on a red list needs a decision under `accepted`, with its reason and its end.
+on a red list needs a decision under `accepted`, with its reason and its end, at most a year away; a later
+one does not count. A person may let it through again after that.
 An agent may propose an entry; it never removes one, nor lets one through.
 
 ## 8. `rr-SEC-008` What is published is checked as it leaves
@@ -99,5 +100,5 @@ supported; until then a flaw in it is fixed by a new release.
 An AI model is used only when every list that speaks about it allows it: the
 project's, and that of the administrators of the machine. Where no list does,
 the answer is "not known", and is said. A person may accept a red model until a
-date; nobody here may accept one the administrators refuse. An agent keeps to
+date, at most a year away; nobody here may accept one the administrators refuse. An agent keeps to
 the same lists for the models it proposes and the sub-agents it starts.

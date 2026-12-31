@@ -48,7 +48,7 @@ an entry.
 a model must pass both:
 
 - **the project's own**, `models` in `security/lists.yaml`. Once `allowed` has an entry, any other model is red: it
-  blocks until a person accepts it there, with a reason and an end date. A black one blocks always;
+  blocks until a person accepts it there, with a reason and an end date at most a year away. A black one blocks always;
 - **this machine's**: Claude Code's managed settings (`availableModels`, `deniedModels`), read by Claude Code's own
   rules. They speak about Claude models only, and the project cannot let through what they refuse.
 

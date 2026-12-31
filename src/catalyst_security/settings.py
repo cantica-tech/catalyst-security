@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -29,6 +29,20 @@ AUDIENCES = ("public", "customers", "internal")
 
 UNLISTED = ("allow", "red", "black")
 """What may happen to something on no list."""
+
+LET_DAYS = 365
+"""The longest a red entry is let through at once. A person may do it again any number of times."""
+
+
+def last_day(today: date) -> date:
+    """The latest end date of a red entry let through today."""
+    return today + timedelta(days=LET_DAYS)
+
+
+def in_force(accepted: dict[str, Any], today: date) -> bool:
+    """Whether a person's decision on a red entry counts today: not ended, and not for longer than allowed. The day
+    more is for a build machine whose clock is still on the day before."""
+    return today <= accepted["until"] <= last_day(today) + timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -70,7 +84,11 @@ class Refusals:
 
     def verdict_of(self, entry: str, today: date) -> bool:
         """Whether a person let this red entry itself through, and still does."""
-        return any(a["entry"] == entry and a["until"] >= today for a in self.accepted)
+        return any(a["entry"] == entry and in_force(a, today) for a in self.accepted)
+
+    def too_far(self, entry: str, today: date) -> bool:
+        """Whether a person let this red entry itself through, for longer than allowed."""
+        return any(a["entry"] == entry and a["until"] > today and not in_force(a, today) for a in self.accepted)
 
     def verdict(self, name: str | list[str], today: date) -> tuple[str, str]:
         """`black`, `red` or `allow` for `name`, or for something with several names, and why. Black wins over
@@ -88,10 +106,12 @@ class Refusals:
             return "allow", ""
         if hit is None and self.unlisted == "black":
             return "black", "on no list, and everything unlisted is black here"
-        for a in self.accepted:
-            if first([a["entry"]]) and a["until"] >= today:
-                return "allow", f"red, accepted until {a['until']}: {a['reason']}"
         where = f"on the red list ({hit})" if hit else "not on the list of what is allowed"
+        for a in (named := [a for a in self.accepted if first([a["entry"]])]):
+            if in_force(a, today):
+                return "allow", f"red, accepted until {a['until']}: {a['reason']}"
+        if far := next((a["until"] for a in named if a["until"] > today), None):
+            return "red", f"{where}; accepted until {far}, later than {last_day(today)}, the latest allowed"
         return "red", f"{where}, and no decision in force lets it through"
 
 

@@ -115,7 +115,7 @@ When the user enters `/security-models`:
    propose the entries for `models`, `allowed`, in `security/lists.yaml`.
 3. For a refused model, propose an allowed one that does the same work. For a
    red one the user may also decide to accept it, under `accepted` with a
-   reason and an end date. What this machine's administrators refuse is theirs
+   reason and an end date, at most a year away. What this machine's administrators refuse is theirs
    to change: never propose a way around it.
 4. Every change to the list is the user's decision (SEC-L2), and is recorded in
    the journal as in `/security-setup`.

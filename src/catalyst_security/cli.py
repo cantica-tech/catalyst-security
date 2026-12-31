@@ -153,9 +153,13 @@ def cmd_lists(args: argparse.Namespace) -> int:
             print(f"  {colour}: {', '.join(getattr(part, colour)) or 'none'}")
         if name == models.CHECK:
             print(f"  allowed: {', '.join(part.allowed) or 'not said'}")
+        today = date.today()
         for a in part.accepted:
-            ended = " (ended)" if a["until"] < date.today() else ""
-            print(f"  accepted: {a['entry']} until {a['until']}{ended}: {a['reason']}")
+            state = ""
+            if not settings.in_force(a, today):
+                far = f" (does not count: at most until {settings.last_day(today)})"
+                state = " (ended)" if a["until"] < today else far
+            print(f"  accepted: {a['entry']} until {a['until']}{state}: {a['reason']}")
         print(f"  unlisted: {part.unlisted}")
     return OK
 
@@ -225,6 +229,8 @@ def _published(
                     continue
                 f.rules = {rule: "critical" if colour == "black" else "high"}
                 f.title = f"A {colour}-listed term (no. {n} of the {colour} terms)"
+                if colour == "red" and terms.too_far(terms.red[int(n) - 1], today):
+                    f.title += f"; its decision does not count: at most until {settings.last_day(today)}"
             if f.check == "personal-data" and any(fnmatchcase(f.value.lower(), c.lower()) for c in contacts):
                 known += 1
                 continue

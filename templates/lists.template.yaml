@@ -1,5 +1,6 @@
 # What this project refuses. `black`: never, whatever anyone decided. `red`: not without a person's decision, written
-# under `accepted` with a reason and an end date. Entries may use `*`. Example:
+# under `accepted` with a reason and an end date, at most a year away: a later one does not count. It may be renewed.
+# Entries may use `*`. Example:
 #
 #   tools:
 #     black: ["some-scanner"]

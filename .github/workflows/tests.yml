@@ -49,7 +49,7 @@ jobs:
       - name: Install every tool, and the vulnerability lists the samples need
         run: |
           python3 -m pip install --quiet "uv==${UV_VERSION}"
-          CATALYST_HOME="$RUNNER_TEMP/home" uv run --no-project --python 3.13 python scripts/install_tools.py PyPI db
+          CATALYST_HOME="$RUNNER_TEMP/home" uv run --no-project --python 3.13 python scripts/install_tools.py PyPI "GitHub Actions" db
       - name: Each tool on a bad and a good sample
         run: |
           CATALYST_SECURITY_HOME="$RUNNER_TEMP/home" CATALYST_SECURITY_REQUIRE=1 \

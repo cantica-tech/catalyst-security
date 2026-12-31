@@ -330,6 +330,24 @@ def test_black_beats_an_accepted_entry_and_red_waits_for_one() -> None:
     assert settings.Refusals(unlisted="black", red=["a"]).verdict("b", TODAY)[0] == "black"
 
 
+def test_a_red_entry_is_let_through_for_a_year_at_most() -> None:
+    """A later end does not count, and the answer says the last day; the day more is for a clock on the day before."""
+    for days, kind in ((365, "allow"), (366, "allow"), (367, "red")):
+        let = [{"entry": "a", "reason": "tried", "until": TODAY + timedelta(days=days)}]
+        listed = settings.Refusals([], ["a"], let)
+        verdict, why = listed.verdict("a", TODAY)
+        assert (verdict, listed.verdict_of("a", TODAY), listed.too_far("a", TODAY)) == (
+            kind,
+            kind != "red",
+            kind == "red",
+        )
+    assert "later than 2027-12-30, the latest allowed" in why
+    ended = settings.Refusals([], ["a"], [{"entry": "a", "reason": "r", "until": TODAY - timedelta(days=1)}])
+    assert ended.verdict("a", TODAY)[0] == "red" and not ended.too_far("a", TODAY)
+    both = settings.Refusals([], ["a"], [*let, {"entry": "a*", "reason": "tried", "until": TODAY}])
+    assert both.verdict("a", TODAY)[0] == "allow"  # another decision in force
+
+
 @pytest.mark.parametrize(
     ("name", "text"),
     [
