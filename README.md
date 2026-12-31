@@ -3,7 +3,7 @@
 A [catalyst](https://github.com/cantica-tech/catalyst) process module with one purpose: having existing, mostly
 open-source, tools check what a project produces. It contains no scanner of its own.
 
-> **Status: 0.1.0, the first release.** It needs catalyst's kernel 0.143.0, the first that runs a module's own commands. The
+> **Status: 0.1.1.** It needs catalyst's kernel 0.143.0, the first that runs a module's own commands. The
 > design is [design 36](https://github.com/cantica-tech/catalyst/blob/development/docs/design/36-security-module.md) in
 > catalyst's repository.
 
