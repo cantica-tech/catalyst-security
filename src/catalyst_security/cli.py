@@ -731,7 +731,8 @@ def cmd_findings(args: argparse.Namespace) -> int:
 
 
 def cmd_triage(args: argparse.Namespace) -> int:
-    """Record a person's decision on findings; asks until they have made it."""
+    """Record a person's decision on findings; asks until they have made it. Repeating one that was interrupted
+    finishes it: what is already written is not written again."""
     today = date.today()
     known = {r.id: r for r in records.load()}
     if missing := [i for i in args.ids if i not in known]:
@@ -749,9 +750,15 @@ def cmd_triage(args: argparse.Namespace) -> int:
         raise SecurityError(f"accepted for too long. At most: {most}. A person may accept it again then")
     if not args.accept and args.until:
         raise SecurityError("--until goes with --accept")
+    settled = [r for r in rows if r.settled(state, reason, until)]
+    rows = [r for r in rows if r not in settled]
     if closed := [r.id for r in rows if r.status not in ("Open", "Accepted")]:
         raise SecurityError(f"{', '.join(closed)}: already closed, there is nothing to decide")
     ending = f" until {until}" if until else ""
+    for row in settled:
+        print(f"{row.id} is already {state}{ending}.")
+    if not rows:
+        return OK
     if not args.yes:
         for row in rows:
             print(f"{row.id}  {row.severity}, {row.status.lower()}\n    {clean(row.title)}\n    {clean(row.place)}")
@@ -761,9 +768,10 @@ def cmd_triage(args: argparse.Namespace) -> int:
         return ASK
     signed = ["--command", "/security-triage", "--tier", "finding", *(["--as", args.signer] if args.signer else [])]
     fields = [f"--field=Accepted until={until}", f"--field=Due={until}"] if until else []
-    decision = f"--section=Decision={state} on {today}: {reason}"
+    decision = f"{state} on {today}: {reason}"
     for row in rows:
-        records.catalyst("edit", row.id, *fields, decision, "--intent", reason, *signed)
+        if not row.reads(decision, until):  # catalyst refuses an edit that changes nothing
+            records.catalyst("edit", row.id, *fields, f"--section=Decision={decision}", "--intent", reason, *signed)
         if row.status != state:
             records.catalyst("status", "set", row.id, state, "--intent", reason, *signed)
         print(f"{row.id} is {state}{ending}.")
