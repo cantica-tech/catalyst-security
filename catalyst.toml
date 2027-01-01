@@ -3,12 +3,13 @@ format = "1.0-rc"
 
 [project]
 name = "catalyst-security"
+workspace = "catalyst-fleet"
 created = "2026-12-30"
 created_by = "Olivier Steck"
-updated = "2026-12-31"
+updated = "2027-01-01"
 
 [catalyst]
-kernel = "0.143.0"
+kernel = "0.144.0"
 module = "software-engineering"
 agent = "claude-code"
 
